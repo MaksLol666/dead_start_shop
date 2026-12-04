@@ -71,5 +71,34 @@ def ticket_close_keyboard(ticket_id: int) -> InlineKeyboardMarkup:
 def admin_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="Тикеты", callback_data="admin:tickets", icon_custom_emoji_id=EMOJI["support"])],
+        [InlineKeyboardButton(text="Пользователи", callback_data="admin:users", icon_custom_emoji_id=EMOJI["profile"])],
         [InlineKeyboardButton(text="Главное меню", callback_data="menu:home", icon_custom_emoji_id=EMOJI["home"])],
+    ])
+
+
+def users_keyboard(users, page: int, total_pages: int) -> InlineKeyboardMarkup:
+    rows = []
+    for user in users:
+        name = user["full_name"] or str(user["user_id"])
+        if len(name) > 24:
+            name = name[:21] + "..."
+        status = "🚫" if user["is_banned"] else "👤"
+        rows.append([InlineKeyboardButton(text=f"{status} {name} · {user['user_id']}", callback_data=f"admin:user:view:{user['user_id']}")])
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton(text="◀️", callback_data=f"admin:users:page:{page - 1}"))
+    nav.append(InlineKeyboardButton(text=f"{page + 1}/{total_pages}", callback_data="admin:users"))
+    if page + 1 < total_pages:
+        nav.append(InlineKeyboardButton(text="▶️", callback_data=f"admin:users:page:{page + 1}"))
+    rows.append(nav)
+    rows.append([InlineKeyboardButton(text="В админ-панель", callback_data="admin:open")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+def user_manage_keyboard(user_id: int, is_banned: bool) -> InlineKeyboardMarkup:
+    action = "unban" if is_banned else "ban"
+    label = "Разблокировать" if is_banned else "Заблокировать"
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=label, callback_data=f"admin:user:{action}:{user_id}")],
+        [InlineKeyboardButton(text="◀️ К списку", callback_data="admin:users")],
+        [InlineKeyboardButton(text="В админ-панель", callback_data="admin:open")],
     ])
