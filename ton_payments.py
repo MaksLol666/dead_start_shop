@@ -264,7 +264,7 @@ async def _expire_orders(bot) -> None:
         try:
             await bot.send_message(
                 order["user_id"],
-                f"⌛ <b>Счёт по заказу #{order['id']} истёк.</b>\\n\\n"
+                f"⌛ <b>Счёт по заказу #{order['id']} истёк.</b>\n\n"
                 "Если ты уже отправил TON, не плати повторно — напиши в поддержку.",
             )
         except Exception:
@@ -386,10 +386,10 @@ async def _process_transaction(tx: dict, bot) -> None:
             if ADMIN_ID:
                 await bot.send_message(
                     ADMIN_ID,
-                    f"⚠️ <b>Непривязанный входящий перевод TON</b>\\n\\n"
-                    f"Сумма: <b>{ton_text(amount)} TON</b>\\n"
-                    f"Отправитель: <code>{sender or 'не определён'}</code>\\n"
-                    f"TX: <code>{tx_hash}</code>\\n"
+                    f"⚠️ <b>Непривязанный входящий перевод TON</b>\n\n"
+                    f"Сумма: <b>{ton_text(amount)} TON</b>\n"
+                    f"Отправитель: <code>{sender or 'не определён'}</code>\n"
+                    f"TX: <code>{tx_hash}</code>\n"
                     "Совпадения с ожидающим счётом нет. Проверь перевод вручную.",
                 )
         except Exception:
