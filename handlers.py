@@ -225,6 +225,7 @@ async def menu_profile(call: CallbackQuery, state: FSMContext):
         return
     user = await get_user(call.from_user.id)
     tickets_total, tickets_open = await get_profile_stats(call.from_user.id)
+    purchases_total, spent_nano = await get_ton_profile_stats(call.from_user.id)
     username = f"@{user['username']}" if user and user["username"] else "не указан"
     created = user["created_at"][:10] if user else "—"
     profile_text = (
@@ -233,9 +234,9 @@ async def menu_profile(call: CallbackQuery, state: FSMContext):
         f"Username: <b>{escape(username)}</b>\n"
         f"Telegram ID: <code>{call.from_user.id}</code>\n"
         f"Дата регистрации: <b>{created}</b>\n\n"
-        f"Успешных покупок: <b>0</b>\nПотрачено: <b>0 ₽</b>\n"
+        f"Успешных покупок: <b>{purchases_total}</b>\nПотрачено: <b>{ton_text(spent_nano)} TON</b>\n"
         f"Тикетов создано: <b>{tickets_total}</b> (открыто: {tickets_open})\n\n"
-        "Статистика покупок появится после подключения оформления и оплаты."
+        "В статистике учитываются только подтверждённые TON-платежи."
     )
     await replace_screen(call, profile_text, back_keyboard())
 
