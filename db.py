@@ -168,3 +168,15 @@ async def get_profile_stats(user_id: int) -> tuple[int, int]:
         )
         open_count = (await cur.fetchone())[0]
         return int(ticket_count), int(open_count)
+
+
+async def list_users(limit: int = 8, offset: int = 0):
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute("SELECT * FROM users ORDER BY created_at DESC, user_id DESC LIMIT ? OFFSET ?", (limit, offset))
+        return await cur.fetchall()
+
+async def count_users() -> int:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute("SELECT COUNT(*) FROM users")
+        return int((await cur.fetchone())[0])
