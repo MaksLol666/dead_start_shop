@@ -76,6 +76,7 @@ def admin_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="Тикеты", callback_data="admin:tickets", icon_custom_emoji_id=EMOJI["support"])],
         [InlineKeyboardButton(text="Пользователи", callback_data="admin:users", icon_custom_emoji_id=EMOJI["profile"])],
+        [InlineKeyboardButton(text="TON-заказы", callback_data="admin:ton_orders")],
         [InlineKeyboardButton(text="Главное меню", callback_data="menu:home", icon_custom_emoji_id=EMOJI["home"])],
     ])
 
