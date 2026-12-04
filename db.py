@@ -9,27 +9,19 @@ def now_iso() -> str:
 
 
 async def init_db() -> None:
-    # Create the database directory automatically on Bothost/local startup.
     db_file = Path(DB_PATH)
     db_file.parent.mkdir(parents=True, exist_ok=True)
-
     async with aiosqlite.connect(str(db_file)) as db:
         await db.execute("""
             CREATE TABLE IF NOT EXISTS users (
-                user_id INTEGER PRIMARY KEY,
-                username TEXT,
-                full_name TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                is_banned INTEGER NOT NULL DEFAULT 0
+                user_id INTEGER PRIMARY KEY, username TEXT, full_name TEXT NOT NULL,
+                created_at TEXT NOT NULL, is_banned INTEGER NOT NULL DEFAULT 0
             )
         """)
         await db.execute("""
             CREATE TABLE IF NOT EXISTS tickets (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                status TEXT NOT NULL DEFAULT 'open',
-                created_at TEXT NOT NULL,
-                closed_at TEXT
+                id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL, closed_at TEXT
             )
         """)
         await db.execute("""
@@ -38,10 +30,14 @@ async def init_db() -> None:
         """)
         await db.execute("""
             CREATE TABLE IF NOT EXISTS ticket_messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                ticket_id INTEGER NOT NULL,
-                sender_role TEXT NOT NULL,
-                message_text TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL,
+                sender_role TEXT NOT NULL, message_text TEXT NOT NULL, created_at TEXT NOT NULL,
+                FOREIGN KEY(ticket_id) REFERENCES tickets(id)
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS ticket_admin_messages (
+                admin_message_id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY(ticket_id) REFERENCES tickets(id)
             )
@@ -54,9 +50,7 @@ async def register_user(user_id: int, username: str | None, full_name: str) -> N
         await db.execute("""
             INSERT INTO users(user_id, username, full_name, created_at)
             VALUES (?, ?, ?, ?)
-            ON CONFLICT(user_id) DO UPDATE SET
-                username=excluded.username,
-                full_name=excluded.full_name
+            ON CONFLICT(user_id) DO UPDATE SET username=excluded.username, full_name=excluded.full_name
         """, (user_id, username, full_name, now_iso()))
         await db.commit()
 
@@ -87,8 +81,7 @@ async def get_open_ticket(user_id: int):
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
-            "SELECT * FROM tickets WHERE user_id=? AND status='open' ORDER BY id DESC LIMIT 1",
-            (user_id,),
+            "SELECT * FROM tickets WHERE user_id=? AND status='open' ORDER BY id DESC LIMIT 1", (user_id,)
         )
         return await cur.fetchone()
 
@@ -97,8 +90,7 @@ async def create_ticket(user_id: int) -> int | None:
     async with aiosqlite.connect(DB_PATH) as db:
         try:
             cur = await db.execute(
-                "INSERT INTO tickets(user_id, status, created_at) VALUES (?, 'open', ?)",
-                (user_id, now_iso()),
+                "INSERT INTO tickets(user_id, status, created_at) VALUES (?, 'open', ?)", (user_id, now_iso())
             )
         except aiosqlite.IntegrityError:
             await db.rollback()
@@ -114,6 +106,26 @@ async def add_ticket_message(ticket_id: int, sender_role: str, message_text: str
             VALUES (?, ?, ?, ?)
         """, (ticket_id, sender_role, message_text, now_iso()))
         await db.commit()
+
+
+async def map_admin_message(admin_message_id: int, ticket_id: int) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "INSERT OR REPLACE INTO ticket_admin_messages(admin_message_id, ticket_id, created_at) VALUES (?, ?, ?)",
+            (admin_message_id, ticket_id, now_iso()),
+        )
+        await db.commit()
+
+
+async def ticket_for_admin_message(admin_message_id: int):
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute("""
+            SELECT t.* FROM tickets t
+            JOIN ticket_admin_messages m ON m.ticket_id=t.id
+            WHERE m.admin_message_id=?
+        """, (admin_message_id,))
+        return await cur.fetchone()
 
 
 async def close_ticket(ticket_id: int) -> bool:
@@ -136,33 +148,23 @@ async def get_ticket(ticket_id: int):
 async def list_tickets(limit: int = 20):
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
-        cur = await db.execute(
-            "SELECT * FROM tickets ORDER BY id DESC LIMIT ?",
-            (limit,),
-        )
+        cur = await db.execute("SELECT * FROM tickets ORDER BY id DESC LIMIT ?", (limit,))
         return await cur.fetchall()
 
 
 async def get_ticket_messages(ticket_id: int):
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
-        cur = await db.execute(
-            "SELECT * FROM ticket_messages WHERE ticket_id=? ORDER BY id",
-            (ticket_id,),
-        )
+        cur = await db.execute("SELECT * FROM ticket_messages WHERE ticket_id=? ORDER BY id", (ticket_id,))
         return await cur.fetchall()
 
 
 async def get_profile_stats(user_id: int) -> tuple[int, int]:
     async with aiosqlite.connect(DB_PATH) as db:
-        cur = await db.execute(
-            "SELECT COUNT(*) FROM tickets WHERE user_id=?",
-            (user_id,),
-        )
+        cur = await db.execute("SELECT COUNT(*) FROM tickets WHERE user_id=?", (user_id,))
         ticket_count = (await cur.fetchone())[0]
         cur = await db.execute(
-            "SELECT COUNT(*) FROM tickets WHERE user_id=? AND status='open'",
-            (user_id,),
+            "SELECT COUNT(*) FROM tickets WHERE user_id=? AND status='open'", (user_id,)
         )
         open_count = (await cur.fetchone())[0]
         return int(ticket_count), int(open_count)
