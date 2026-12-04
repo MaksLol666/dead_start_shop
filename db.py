@@ -28,6 +28,10 @@ async def init_db() -> None:
             )
         """)
         await db.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_ticket_per_user
+            ON tickets(user_id) WHERE status='open'
+        """)
+        await db.execute("""
             CREATE TABLE IF NOT EXISTS ticket_messages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 ticket_id INTEGER NOT NULL,
@@ -84,12 +88,16 @@ async def get_open_ticket(user_id: int):
         return await cur.fetchone()
 
 
-async def create_ticket(user_id: int) -> int:
+async def create_ticket(user_id: int) -> int | None:
     async with aiosqlite.connect(DB_PATH) as db:
-        cur = await db.execute(
-            "INSERT INTO tickets(user_id, status, created_at) VALUES (?, 'open', ?)",
-            (user_id, now_iso()),
-        )
+        try:
+            cur = await db.execute(
+                "INSERT INTO tickets(user_id, status, created_at) VALUES (?, 'open', ?)",
+                (user_id, now_iso()),
+            )
+        except aiosqlite.IntegrityError:
+            await db.rollback()
+            return None
         await db.commit()
         return int(cur.lastrowid)
 
