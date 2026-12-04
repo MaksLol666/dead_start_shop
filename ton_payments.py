@@ -245,14 +245,30 @@ async def _baseline_cursor(session: aiohttp.ClientSession) -> None:
     log.info("TON monitor baseline logical time: %s", latest)
 
 
-async def _expire_orders() -> None:
+async def _expire_orders(bot) -> None:
     async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute(
+            "SELECT id, user_id FROM ton_orders "
+            "WHERE status='pending' AND expires_at < ?",
+            (iso(),),
+        )
+        expired_orders = await cur.fetchall()
         await db.execute(
             "UPDATE ton_orders SET status='expired' "
             "WHERE status='pending' AND expires_at < ?",
             (iso(),),
         )
         await db.commit()
+    for order in expired_orders:
+        try:
+            await bot.send_message(
+                order["user_id"],
+                f"⌛ <b>Счёт по заказу #{order['id']} истёк.</b>\\n\\n"
+                "Если ты уже отправил TON, не плати повторно — напиши в поддержку.",
+            )
+        except Exception:
+            log.exception("Could not notify buyer about expired TON order %s", order["id"])
 
 
 async def _process_transaction(tx: dict, bot) -> None:
@@ -364,6 +380,20 @@ async def _process_transaction(tx: dict, bot) -> None:
                 await bot.send_message(ADMIN_ID, admin_text)
         except Exception:
             log.exception("Could not notify admin about TON order %s", order_id)
+    else:
+        try:
+            from config import ADMIN_ID
+            if ADMIN_ID:
+                await bot.send_message(
+                    ADMIN_ID,
+                    f"⚠️ <b>Непривязанный входящий перевод TON</b>\\n\\n"
+                    f"Сумма: <b>{ton_text(amount)} TON</b>\\n"
+                    f"Отправитель: <code>{sender or 'не определён'}</code>\\n"
+                    f"TX: <code>{tx_hash}</code>\\n"
+                    "Совпадения с ожидающим счётом нет. Проверь перевод вручную.",
+                )
+        except Exception:
+            log.exception("Could not notify admin about unmatched TON transfer %s", tx_hash)
 
 
 async def ton_payment_monitor(bot) -> None:
@@ -403,7 +433,7 @@ async def ton_payment_monitor(bot) -> None:
                             await db.commit()
                     if len(txs) < 100:
                         break
-                await _expire_orders()
+                await _expire_orders(bot)
             except asyncio.CancelledError:
                 raise
             except Exception:
