@@ -60,12 +60,16 @@ def premium_keyboard() -> InlineKeyboardMarkup:
 
 
 def ticket_close_keyboard(ticket_id: int) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="Отвечать в этом тикете", callback_data=f"admin:ticket:select:{ticket_id}",
+            icon_custom_emoji_id=EMOJI["support"]
+        )],
+        [InlineKeyboardButton(
             text="Закрыть тикет", callback_data=f"admin:ticket:close:{ticket_id}",
             icon_custom_emoji_id=EMOJI["success"]
-        )
-    ]])
+        )],
+    ])
 
 
 def admin_keyboard() -> InlineKeyboardMarkup:
