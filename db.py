@@ -120,6 +120,26 @@ async def get_ticket(ticket_id: int):
         return await cur.fetchone()
 
 
+async def list_tickets(limit: int = 20):
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute(
+            "SELECT * FROM tickets ORDER BY id DESC LIMIT ?",
+            (limit,),
+        )
+        return await cur.fetchall()
+
+
+async def get_ticket_messages(ticket_id: int):
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute(
+            "SELECT * FROM ticket_messages WHERE ticket_id=? ORDER BY id",
+            (ticket_id,),
+        )
+        return await cur.fetchall()
+
+
 async def get_profile_stats(user_id: int) -> tuple[int, int]:
     async with aiosqlite.connect(DB_PATH) as db:
         cur = await db.execute(
