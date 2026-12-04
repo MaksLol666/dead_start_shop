@@ -12,7 +12,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
-from config import ADMIN_ID, TONCENTER_API_KEY, TON_RECEIVE_ADDRESS, TON_NETWORK, TON_NETWORK, TON_PAYMENT_TTL_MINUTES
+from config import ADMIN_ID, TONCENTER_API_KEY, TON_RECEIVE_ADDRESS, TON_NETWORK
 from db import (
     register_user, is_banned, get_user, get_open_ticket, create_ticket,
     add_ticket_message, close_ticket, get_ticket, get_profile_stats, set_banned,
