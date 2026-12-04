@@ -1,7 +1,6 @@
 import asyncio
 import base64
 import logging
-import zlib
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_CEILING
 from pathlib import Path
