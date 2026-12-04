@@ -16,7 +16,7 @@ def _int_env(name: str, default: int = 0) -> int:
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 ADMIN_ID = _int_env("ADMIN_ID")
-DB_PATH = os.getenv("DB_PATH", "dead_star_shop.db").strip() or "dead_star_shop.db"
+DB_PATH = os.getenv("DB_PATH", "db/dead_star_shop.db").strip() or "db/dead_star_shop.db"
 
 if not BOT_TOKEN or BOT_TOKEN == "PASTE_BOT_TOKEN_HERE":
     raise RuntimeError("BOT_TOKEN is missing. Add it to the Bothost environment variables.")
