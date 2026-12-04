@@ -42,6 +42,22 @@ async def init_db() -> None:
                 FOREIGN KEY(ticket_id) REFERENCES tickets(id)
             )
         """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS ticket_chat_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL,
+                chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(chat_id, message_id),
+                FOREIGN KEY(ticket_id) REFERENCES tickets(id)
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS admin_active_tickets (
+                admin_id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY(ticket_id) REFERENCES tickets(id)
+            )
+        """)
         await db.commit()
 
 
@@ -180,3 +196,55 @@ async def count_users() -> int:
     async with aiosqlite.connect(DB_PATH) as db:
         cur = await db.execute("SELECT COUNT(*) FROM users")
         return int((await cur.fetchone())[0])
+
+
+async def record_ticket_chat_message(ticket_id: int, chat_id: int, message_id: int) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "INSERT OR IGNORE INTO ticket_chat_messages(ticket_id, chat_id, message_id, created_at) VALUES (?, ?, ?, ?)",
+            (ticket_id, chat_id, message_id, now_iso()),
+        )
+        await db.commit()
+
+
+async def get_ticket_chat_messages(ticket_id: int):
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute(
+            "SELECT chat_id, message_id FROM ticket_chat_messages WHERE ticket_id=? ORDER BY id",
+            (ticket_id,),
+        )
+        return await cur.fetchall()
+
+
+async def set_active_admin_ticket(admin_id: int, ticket_id: int) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "INSERT INTO admin_active_tickets(admin_id, ticket_id, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(admin_id) DO UPDATE SET ticket_id=excluded.ticket_id, updated_at=excluded.updated_at",
+            (admin_id, ticket_id, now_iso()),
+        )
+        await db.commit()
+
+
+async def get_active_admin_ticket(admin_id: int):
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute(
+            "SELECT t.* FROM tickets t JOIN admin_active_tickets a ON a.ticket_id=t.id "
+            "WHERE a.admin_id=? AND t.status='open'",
+            (admin_id,),
+        )
+        return await cur.fetchone()
+
+
+async def clear_active_admin_ticket(admin_id: int, ticket_id: int | None = None) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        if ticket_id is None:
+            await db.execute("DELETE FROM admin_active_tickets WHERE admin_id=?", (admin_id,))
+        else:
+            await db.execute(
+                "DELETE FROM admin_active_tickets WHERE admin_id=? AND ticket_id=?",
+                (admin_id, ticket_id),
+            )
+        await db.commit()
