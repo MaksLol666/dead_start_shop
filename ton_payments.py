@@ -169,6 +169,9 @@ async def create_ton_order(
     timeout = aiohttp.ClientTimeout(total=12)
     async with aiohttp.ClientSession(timeout=timeout) as session:
         rate = await get_ton_rate_rub(session)
+        # Establish the chain cursor before showing an invoice, so a very
+        # fast payment cannot be skipped during first-time monitor startup.
+        await _baseline_cursor(session)
 
     # Round up to nanoTON so the buyer never underpays due to decimal rounding.
     nano = int(((price_rub / rate) * TON_NANO).to_integral_value(rounding=ROUND_CEILING))
