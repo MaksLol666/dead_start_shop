@@ -314,6 +314,9 @@ async def _expire_orders(bot) -> None:
 
 
 async def _process_transaction(tx: dict, bot) -> None:
+    # Ignore speculative emulation records; only count transactions included in blocks.
+    if tx.get("emulated") is True:
+        return
     inbound = tx.get("in_msg") or {}
     if not inbound or inbound.get("bounced"):
         return
