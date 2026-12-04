@@ -1,5 +1,6 @@
 import aiosqlite
 from datetime import datetime, timezone
+from pathlib import Path
 from config import DB_PATH
 
 
@@ -8,7 +9,11 @@ def now_iso() -> str:
 
 
 async def init_db() -> None:
-    async with aiosqlite.connect(DB_PATH) as db:
+    # Create the database directory automatically on Bothost/local startup.
+    db_file = Path(DB_PATH)
+    db_file.parent.mkdir(parents=True, exist_ok=True)
+
+    async with aiosqlite.connect(str(db_file)) as db:
         await db.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 user_id INTEGER PRIMARY KEY,
