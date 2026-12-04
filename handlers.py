@@ -1,20 +1,25 @@
 import re
+from decimal import Decimal
+from html import escape
+
 from aiogram import Router, F
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart, Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery
-from html import escape
-from decimal import Decimal
 
 from config import ADMIN_ID
 from db import (
     register_user, is_banned, get_user, get_open_ticket, create_ticket,
     add_ticket_message, close_ticket, get_ticket, get_profile_stats, set_banned,
-    list_tickets, get_ticket_messages,
+    list_tickets, get_ticket_messages, map_admin_message, ticket_for_admin_message,
 )
-from emoji import custom_emoji, EMOJI
-from keyboards import MAIN_MENU, stars_keyboard, premium_keyboard, back_keyboard, ticket_close_keyboard
+from emoji import custom_emoji
+from keyboards import (
+    MAIN_MENU, main_menu_for, stars_keyboard, premium_keyboard, back_keyboard,
+    ticket_close_keyboard, admin_keyboard,
+)
 from notifications import (
     welcome_text, stars_catalog_text, premium_catalog_text,
     stars_preview_text, premium_preview_text, blocked_text,
@@ -29,19 +34,71 @@ class CustomStars(StatesGroup):
     waiting_for_amount = State()
 
 
+async def safe_delete(message: Message) -> None:
+    try:
+        await message.delete()
+    except (TelegramBadRequest, AttributeError):
+        pass
+
+
+async def replace_screen(call: CallbackQuery, text: str, markup=None) -> None:
+    try:
+        await call.message.delete()
+    except TelegramBadRequest:
+        pass
+    await call.message.answer(text, reply_markup=markup)
+
+
 async def user_blocked(user_id: int) -> bool:
     return await is_banned(user_id)
+
+
+def admin_only(user_id: int) -> bool:
+    return bool(ADMIN_ID and user_id == ADMIN_ID)
+
+
+def message_archive_text(message: Message) -> str:
+    if message.text:
+        return message.text
+    if message.caption:
+        return message.caption
+    return f"[{message.content_type}]"
 
 
 @router.message(CommandStart())
 async def start(message: Message, state: FSMContext):
     await state.clear()
+    await safe_delete(message)
     user = message.from_user
     await register_user(user.id, user.username, user.full_name)
     if await user_blocked(user.id):
         await message.answer(blocked_text())
         return
-    await message.answer(welcome_text(user.first_name), reply_markup=MAIN_MENU)
+    await message.answer(welcome_text(user.first_name), reply_markup=main_menu_for(user.id))
+
+
+@router.message(Command("admin"))
+async def admin_panel(message: Message):
+    await safe_delete(message)
+    if not admin_only(message.from_user.id):
+        return
+    await message.answer(
+        f"{custom_emoji('settings', '⚙️')} <b>Панель администратора</b>\n\nВыбери нужный раздел.",
+        reply_markup=admin_keyboard(),
+    )
+
+
+@router.callback_query(F.data == "admin:open")
+async def admin_panel_button(call: CallbackQuery):
+    if not admin_only(call.from_user.id):
+        await call.answer("Недостаточно прав.", show_alert=True)
+        return
+    await call.answer()
+    await replace_screen(
+        call,
+        f"{custom_emoji('settings', '⚙️')} <b>Панель администратора</b>\n\nВыбери нужный раздел.",
+        admin_keyboard(),
+    )
 
 
 @router.callback_query(F.data == "menu:home")
@@ -49,9 +106,11 @@ async def menu_home(call: CallbackQuery, state: FSMContext):
     await call.answer()
     await state.clear()
     if await user_blocked(call.from_user.id):
-        await call.message.answer(blocked_text())
+        await replace_screen(call, blocked_text())
         return
-    await call.message.answer(welcome_text(call.from_user.first_name), reply_markup=MAIN_MENU)
+    await replace_screen(
+        call, welcome_text(call.from_user.first_name), main_menu_for(call.from_user.id)
+    )
 
 
 @router.callback_query(F.data == "menu:stars")
@@ -59,9 +118,9 @@ async def menu_stars(call: CallbackQuery, state: FSMContext):
     await call.answer()
     await state.clear()
     if await user_blocked(call.from_user.id):
-        await call.message.answer(blocked_text())
+        await replace_screen(call, blocked_text())
         return
-    await call.message.answer(stars_catalog_text(), reply_markup=stars_keyboard())
+    await replace_screen(call, stars_catalog_text(), stars_keyboard())
 
 
 @router.callback_query(F.data == "menu:premium")
@@ -69,9 +128,9 @@ async def menu_premium(call: CallbackQuery, state: FSMContext):
     await call.answer()
     await state.clear()
     if await user_blocked(call.from_user.id):
-        await call.message.answer(blocked_text())
+        await replace_screen(call, blocked_text())
         return
-    await call.message.answer(premium_catalog_text(), reply_markup=premium_keyboard())
+    await replace_screen(call, premium_catalog_text(), premium_keyboard())
 
 
 @router.callback_query(F.data == "menu:profile")
@@ -79,36 +138,36 @@ async def menu_profile(call: CallbackQuery, state: FSMContext):
     await call.answer()
     await state.clear()
     if await user_blocked(call.from_user.id):
-        await call.message.answer(blocked_text())
+        await replace_screen(call, blocked_text())
         return
     user = await get_user(call.from_user.id)
     tickets_total, tickets_open = await get_profile_stats(call.from_user.id)
     username = f"@{user['username']}" if user and user["username"] else "не указан"
     created = user["created_at"][:10] if user else "—"
-    text = (
+    profile_text = (
         f"{custom_emoji('profile', '👤')} <b>Мой профиль</b>\n\n"
         f"Имя: <b>{escape(call.from_user.full_name)}</b>\n"
         f"Username: <b>{escape(username)}</b>\n"
         f"Telegram ID: <code>{call.from_user.id}</code>\n"
         f"Дата регистрации: <b>{created}</b>\n\n"
-        f"Успешных покупок: <b>0</b>\n"
-        f"Потрачено: <b>0 ₽</b>\n"
+        f"Успешных покупок: <b>0</b>\nПотрачено: <b>0 ₽</b>\n"
         f"Тикетов создано: <b>{tickets_total}</b> (открыто: {tickets_open})\n\n"
         "Статистика покупок появится после подключения оформления и оплаты."
     )
-    await call.message.answer(text, reply_markup=back_keyboard())
+    await replace_screen(call, profile_text, back_keyboard())
 
 
 @router.callback_query(F.data == "stars:custom")
 async def stars_custom(call: CallbackQuery, state: FSMContext):
     await call.answer()
     if await user_blocked(call.from_user.id):
-        await call.message.answer(blocked_text())
+        await replace_screen(call, blocked_text())
         return
     await state.set_state(CustomStars.waiting_for_amount)
-    await call.message.answer(
+    await replace_screen(
+        call,
         f"{custom_emoji('quantity', '🔢')} <b>Введи количество Stars.</b> Минимум — 50.",
-        reply_markup=back_keyboard("menu:stars"),
+        back_keyboard("menu:stars"),
     )
 
 
@@ -117,34 +176,39 @@ async def stars_package(call: CallbackQuery, state: FSMContext):
     await call.answer()
     await state.clear()
     if await user_blocked(call.from_user.id):
-        await call.message.answer(blocked_text())
+        await replace_screen(call, blocked_text())
         return
     amount = int(call.data.rsplit(":", 1)[1])
     if amount not in {50, 100, 250, 500, 1000}:
-        await call.message.answer("Неизвестный набор.")
+        await replace_screen(call, "Неизвестный набор.", back_keyboard("menu:stars"))
         return
-    await call.message.answer(stars_preview_text(amount, Decimal("1.35") * amount), reply_markup=back_keyboard("menu:stars"))
+    await replace_screen(
+        call, stars_preview_text(amount, Decimal("1.35") * amount), back_keyboard("menu:stars")
+    )
 
 
 @router.message(CustomStars.waiting_for_amount)
 async def custom_stars_amount(message: Message, state: FSMContext):
+    await safe_delete(message)
     if await user_blocked(message.from_user.id):
         await state.clear()
         await message.answer(blocked_text())
         return
     raw = (message.text or "").strip().replace(" ", "")
     if not raw.isdigit():
-        await message.answer("Введи целое число, например 250.")
+        await message.answer("Введи целое число, например 250.", reply_markup=back_keyboard("menu:stars"))
         return
     amount = int(raw)
     if amount < 50:
-        await message.answer("Минимальный заказ — 50 Stars. Попробуй ещё раз.")
+        await message.answer("Минимальный заказ — 50 Stars. Попробуй ещё раз.", reply_markup=back_keyboard("menu:stars"))
         return
     if amount > 1_000_000:
-        await message.answer("Максимум для пробного расчёта — 1 000 000 Stars.")
+        await message.answer("Максимум для пробного расчёта — 1 000 000 Stars.", reply_markup=back_keyboard("menu:stars"))
         return
     await state.clear()
-    await message.answer(stars_preview_text(amount, Decimal("1.35") * amount), reply_markup=back_keyboard("menu:stars"))
+    await message.answer(
+        stars_preview_text(amount, Decimal("1.35") * amount), reply_markup=back_keyboard("menu:stars")
+    )
 
 
 @router.callback_query(F.data.startswith("premium:"))
@@ -152,7 +216,7 @@ async def premium_choice(call: CallbackQuery, state: FSMContext):
     await call.answer()
     await state.clear()
     if await user_blocked(call.from_user.id):
-        await call.message.answer(blocked_text())
+        await replace_screen(call, blocked_text())
         return
     try:
         months = int(call.data.split(":")[1])
@@ -160,9 +224,8 @@ async def premium_choice(call: CallbackQuery, state: FSMContext):
         return
     if months not in PREMIUM_PRICES:
         return
-    await call.message.answer(
-        premium_preview_text(months, PREMIUM_PRICES[months]),
-        reply_markup=back_keyboard("menu:premium"),
+    await replace_screen(
+        call, premium_preview_text(months, PREMIUM_PRICES[months]), back_keyboard("menu:premium")
     )
 
 
@@ -172,41 +235,66 @@ async def support_start(call: CallbackQuery, state: FSMContext):
     await state.clear()
     user_id = call.from_user.id
     if await user_blocked(user_id):
-        await call.message.answer(blocked_text())
+        await replace_screen(call, blocked_text())
         return
     existing = await get_open_ticket(user_id)
     if existing:
-        await call.message.answer(
-            f"{custom_emoji('support', '💬')} У тебя уже есть открытый тикет <b>#{existing['id']}</b>. "
-            "Напиши сообщение сюда, и оно попадёт главному администратору."
+        await replace_screen(
+            call,
+            f"{custom_emoji('support', '💬')} <b>Поддержка · тикет #{existing['id']}</b>\n\n"
+            "Напиши сюда сообщение или отправь фото/файл. Ответ администратора придёт в этот чат.",
+            back_keyboard(),
         )
         return
     ticket_id = await create_ticket(user_id)
     if ticket_id is None:
         existing = await get_open_ticket(user_id)
-        await call.message.answer(
-            f"У тебя уже есть открытый тикет <b>#{existing['id']}</b>. Напиши сообщение в этот чат."
+        await replace_screen(
+            call, f"У тебя уже есть открытый тикет #{existing['id']}. Напиши сообщение сюда.",
+            back_keyboard(),
         )
         return
     await add_ticket_message(ticket_id, "bot", "Чат создан")
-    await call.message.answer(ticket_created_text(ticket_id), reply_markup=back_keyboard())
+    await replace_screen(
+        call,
+        f"{ticket_created_text(ticket_id)}\n\nОтправь сообщение следующим сообщением.",
+        back_keyboard(),
+    )
     if ADMIN_ID:
         user = call.from_user
-        admin_text = (
+        await call.bot.send_message(
+            ADMIN_ID,
             f"{custom_emoji('support', '💬')} <b>Новый тикет #{ticket_id}</b>\n"
             f"Пользователь: {escape(user.full_name)}\n"
             f"Username: @{escape(user.username or 'не указан')}\n"
             f"Telegram ID: <code>{user_id}</code>\n\n"
-            f"Ответь на это сообщение, чтобы написать пользователю.\n"
-            f"Для закрытия используй кнопку ниже."
+            "Ответь Reply на любое сообщение покупателя в этом тикете.",
+            reply_markup=ticket_close_keyboard(ticket_id),
         )
-        await call.bot.send_message(ADMIN_ID, admin_text, reply_markup=ticket_close_keyboard(ticket_id))
 
+
+@router.callback_query(F.data == "admin:tickets")
+async def admin_tickets_button(call: CallbackQuery):
+    if not admin_only(call.from_user.id):
+        await call.answer("Недостаточно прав.", show_alert=True)
+        return
+    await call.answer()
+    tickets = await list_tickets(20)
+    if not tickets:
+        await replace_screen(call, "Архив тикетов пока пуст.", admin_keyboard())
+        return
+    lines = ["<b>Последние тикеты</b>"]
+    for ticket in tickets:
+        status = "открыт" if ticket["status"] == "open" else "закрыт"
+        lines.append(f"#{ticket['id']} · пользователь <code>{ticket['user_id']}</code> · {status}")
+    lines.append("\nИстория: /ticket НОМЕР")
+    await replace_screen(call, "\n".join(lines), admin_keyboard())
 
 
 @router.message(Command("tickets"))
-async def admin_tickets(message: Message):
-    if not ADMIN_ID or message.from_user.id != ADMIN_ID:
+async def admin_tickets_command(message: Message):
+    await safe_delete(message)
+    if not admin_only(message.from_user.id):
         return
     tickets = await list_tickets(20)
     if not tickets:
@@ -217,12 +305,13 @@ async def admin_tickets(message: Message):
         status = "открыт" if ticket["status"] == "open" else "закрыт"
         lines.append(f"#{ticket['id']} · пользователь <code>{ticket['user_id']}</code> · {status}")
     lines.append("\nЧтобы открыть историю: /ticket НОМЕР")
-    await message.answer("\n".join(lines))
+    await message.answer("\n".join(lines), reply_markup=admin_keyboard())
 
 
 @router.message(Command("ticket"))
 async def admin_ticket_history(message: Message):
-    if not ADMIN_ID or message.from_user.id != ADMIN_ID:
+    await safe_delete(message)
+    if not admin_only(message.from_user.id):
         return
     parts = (message.text or "").split()
     if len(parts) != 2 or not parts[1].isdigit():
@@ -234,26 +323,24 @@ async def admin_ticket_history(message: Message):
         await message.answer("Тикет не найден.")
         return
     entries = await get_ticket_messages(ticket_id)
-    labels = {"bot": "Бот", "admin": "Админ", "user": "Покупатель"}
+    labels = {"bot": "Бот", "admin": "Администратор", "user": "Покупатель"}
     lines = [
         f"<b>Архив тикета #{ticket_id}</b>",
         f"Пользователь: <code>{ticket['user_id']}</code>",
-        f"Статус: {'открыт' if ticket['status'] == 'open' else 'закрыт'}",
-        "",
+        f"Статус: {'открыт' if ticket['status'] == 'open' else 'закрыт'}", "",
     ]
     for entry in entries:
         stamp = escape(entry["created_at"].replace("T", " ")[:19])
-        body = escape(entry["message_text"])
-        lines.append(f"<b>{labels.get(entry['sender_role'], 'Участник')} · {stamp}</b>\n{body}")
+        lines.append(f"<b>{labels.get(entry['sender_role'], 'Участник')} · {stamp}</b>\n{escape(entry['message_text'])}")
     transcript = "\n\n".join(lines)
-    # Telegram message text is limited; split long archives into safe chunks.
     for offset in range(0, len(transcript), 3800):
         await message.answer(transcript[offset:offset + 3800])
 
 
 @router.message(Command("ban"))
 async def admin_ban(message: Message):
-    if not ADMIN_ID or message.from_user.id != ADMIN_ID:
+    await safe_delete(message)
+    if not admin_only(message.from_user.id):
         return
     parts = (message.text or "").split()
     if len(parts) != 2 or not parts[1].isdigit():
@@ -266,7 +353,8 @@ async def admin_ban(message: Message):
 
 @router.message(Command("unban"))
 async def admin_unban(message: Message):
-    if not ADMIN_ID or message.from_user.id != ADMIN_ID:
+    await safe_delete(message)
+    if not admin_only(message.from_user.id):
         return
     parts = (message.text or "").split()
     if len(parts) != 2 or not parts[1].isdigit():
@@ -279,7 +367,7 @@ async def admin_unban(message: Message):
 
 @router.callback_query(F.data.startswith("admin:ticket:close:"))
 async def admin_close_ticket(call: CallbackQuery):
-    if not ADMIN_ID or call.from_user.id != ADMIN_ID:
+    if not admin_only(call.from_user.id):
         await call.answer("Недостаточно прав.", show_alert=True)
         return
     ticket_id = int(call.data.rsplit(":", 1)[1])
@@ -295,39 +383,39 @@ async def admin_close_ticket(call: CallbackQuery):
 
 @router.message()
 async def support_messages(message: Message):
-    if not message.from_user or not message.text:
+    if not message.from_user:
         return
     user_id = message.from_user.id
 
-    # Admin replies to a ticket by replying to the original ticket notification.
-    if ADMIN_ID and user_id == ADMIN_ID and message.reply_to_message:
-        match = re.search(r"тикет #([0-9]+)", message.reply_to_message.text or "", re.IGNORECASE)
-        if match:
-            ticket_id = int(match.group(1))
-            ticket = await get_ticket(ticket_id)
-            if ticket and ticket["status"] == "open":
-                await add_ticket_message(ticket_id, "admin", message.text)
-                await message.bot.send_message(
-                    ticket["user_id"],
-                    f"{custom_emoji('support', '💬')} <b>Ответ поддержки по тикету #{ticket_id}</b>\n\n{escape(message.text)}",
-                )
-                await message.answer(f"{custom_emoji('success', '✅')} Ответ отправлен.")
-                return
+    # Admin replies directly to a copied customer message in the admin chat.
+    if admin_only(user_id):
+        if not message.reply_to_message:
+            return
+        ticket = await ticket_for_admin_message(message.reply_to_message.message_id)
+        if not ticket or ticket["status"] != "open":
+            return
+        body = message_archive_text(message)
+        await add_ticket_message(ticket["id"], "admin", body)
+        await message.bot.copy_message(
+            chat_id=ticket["user_id"], from_chat_id=message.chat.id, message_id=message.message_id
+        )
+        await safe_delete(message)
+        return
 
     if await user_blocked(user_id):
+        await safe_delete(message)
         await message.answer(blocked_text())
         return
+
     ticket = await get_open_ticket(user_id)
     if not ticket:
         return
-    await add_ticket_message(ticket["id"], "user", message.text)
+    body = message_archive_text(message)
+    await add_ticket_message(ticket["id"], "user", body)
     if ADMIN_ID:
-        user = message.from_user
-        await message.bot.send_message(
-            ADMIN_ID,
-            f"<b>Тикет #{ticket['id']} · сообщение покупателя</b>\n"
-            f"От: {escape(user.full_name)} (<code>{user_id}</code>)\n\n"
-            f"{escape(message.text)}",
-            reply_markup=ticket_close_keyboard(ticket["id"]),
+        # Copy the actual message (text, photo, document, voice, etc.) so the admin can Reply to it.
+        copied = await message.bot.copy_message(
+            chat_id=ADMIN_ID, from_chat_id=message.chat.id, message_id=message.message_id
         )
-    await message.answer(f"{custom_emoji('success', '✅')} Сообщение передано главному администратору.")
+        await map_admin_message(copied.message_id, ticket["id"])
+    await safe_delete(message)
