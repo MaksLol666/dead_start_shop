@@ -83,7 +83,7 @@ async def admin_panel(message: Message):
     if not admin_only(message.from_user.id):
         return
     await message.answer(
-        f"{custom_emoji('settings', '⚙️')} <b>Панель администратора</b>\n\nВыбери нужный раздел.",
+        f"{custom_emoji('admin', '⚙️')} <b>Панель администратора</b>\n\nВыбери нужный раздел.",
         reply_markup=admin_keyboard(),
     )
 
@@ -96,7 +96,7 @@ async def admin_panel_button(call: CallbackQuery):
     await call.answer()
     await replace_screen(
         call,
-        f"{custom_emoji('settings', '⚙️')} <b>Панель администратора</b>\n\nВыбери нужный раздел.",
+        f"{custom_emoji('admin', '⚙️')} <b>Панель администратора</b>\n\nВыбери нужный раздел.",
         admin_keyboard(),
     )
 
