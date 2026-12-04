@@ -14,11 +14,12 @@ from db import (
     register_user, is_banned, get_user, get_open_ticket, create_ticket,
     add_ticket_message, close_ticket, get_ticket, get_profile_stats, set_banned,
     list_tickets, get_ticket_messages, map_admin_message, ticket_for_admin_message,
+    list_users, count_users,
 )
 from emoji import custom_emoji
 from keyboards import (
     MAIN_MENU, main_menu_for, stars_keyboard, premium_keyboard, back_keyboard,
-    ticket_close_keyboard, admin_keyboard,
+    ticket_close_keyboard, admin_keyboard, users_keyboard, user_manage_keyboard,
 )
 from notifications import (
     welcome_text, stars_catalog_text, premium_catalog_text,
@@ -42,11 +43,12 @@ async def safe_delete(message: Message) -> None:
 
 
 async def replace_screen(call: CallbackQuery, text: str, markup=None) -> Message:
+    new_message = await call.message.answer(text, reply_markup=markup)
     try:
         await call.message.delete()
     except TelegramBadRequest:
         pass
-    return await call.message.answer(text, reply_markup=markup)
+    return new_message
 
 
 async def user_blocked(user_id: int) -> bool:
@@ -68,7 +70,6 @@ def message_archive_text(message: Message) -> str:
 @router.message(CommandStart())
 async def start(message: Message, state: FSMContext):
     await state.clear()
-    await safe_delete(message)
     user = message.from_user
     await register_user(user.id, user.username, user.full_name)
     if await user_blocked(user.id):
@@ -300,6 +301,76 @@ async def admin_tickets_button(call: CallbackQuery):
     lines.append("\nИстория: /ticket НОМЕР")
     await replace_screen(call, "\n".join(lines), admin_keyboard())
 
+
+@router.callback_query(F.data == "admin:users")
+@router.callback_query(F.data.startswith("admin:users:page:"))
+async def admin_users(call: CallbackQuery):
+    if not admin_only(call.from_user.id):
+        await call.answer("Недостаточно прав.", show_alert=True)
+        return
+    await call.answer()
+    page = 0
+    if call.data.startswith("admin:users:page:"):
+        try:
+            page = max(0, int(call.data.rsplit(":", 1)[1]))
+        except ValueError:
+            page = 0
+    page_size = 8
+    total = await count_users()
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    page = min(page, total_pages - 1)
+    users = await list_users(page_size, page * page_size)
+    lines = [f"<b>Пользователи</b> · всего: {total}", ""]
+    lines.append("Выбери пользователя для управления:" if users else "Пока никто не запускал бота.")
+    await replace_screen(call, "\n".join(lines), users_keyboard(users, page, total_pages))
+
+@router.callback_query(F.data.startswith("admin:user:view:"))
+async def admin_user_view(call: CallbackQuery):
+    if not admin_only(call.from_user.id):
+        await call.answer("Недостаточно прав.", show_alert=True)
+        return
+    await call.answer()
+    try:
+        target_id = int(call.data.rsplit(":", 1)[1])
+    except ValueError:
+        return
+    user = await get_user(target_id)
+    if not user:
+        await replace_screen(call, "Пользователь не найден.", admin_keyboard())
+        return
+    username = "@" + user["username"] if user["username"] else "не указан"
+    status = "🚫 Заблокирован" if user["is_banned"] else "✅ Активен"
+    info = (f"<b>Пользователь</b>\n\nИмя: <b>{escape(user['full_name'])}</b>\n"
+            f"Username: <b>{escape(username)}</b>\nTelegram ID: <code>{target_id}</code>\n"
+            f"Регистрация: <b>{escape(user['created_at'][:10])}</b>\nСтатус: <b>{status}</b>")
+    await replace_screen(call, info, user_manage_keyboard(target_id, bool(user["is_banned"])))
+
+@router.callback_query(F.data.startswith("admin:user:ban:"))
+@router.callback_query(F.data.startswith("admin:user:unban:"))
+async def admin_user_toggle_ban(call: CallbackQuery):
+    if not admin_only(call.from_user.id):
+        await call.answer("Недостаточно прав.", show_alert=True)
+        return
+    parts = call.data.split(":")
+    if len(parts) != 4 or not parts[3].isdigit():
+        await call.answer("Некорректный ID.", show_alert=True)
+        return
+    action, target_id = parts[2], int(parts[3])
+    if target_id == ADMIN_ID:
+        await call.answer("Нельзя заблокировать главного администратора.", show_alert=True)
+        return
+    await set_banned(target_id, action == "ban")
+    await call.answer("Пользователь заблокирован." if action == "ban" else "Пользователь разблокирован.")
+    user = await get_user(target_id)
+    if not user:
+        await replace_screen(call, "Пользователь не найден.", admin_keyboard())
+        return
+    username = "@" + user["username"] if user["username"] else "не указан"
+    status = "🚫 Заблокирован" if user["is_banned"] else "✅ Активен"
+    info = (f"<b>Пользователь</b>\n\nИмя: <b>{escape(user['full_name'])}</b>\n"
+            f"Username: <b>{escape(username)}</b>\nTelegram ID: <code>{target_id}</code>\n"
+            f"Регистрация: <b>{escape(user['created_at'][:10])}</b>\nСтатус: <b>{status}</b>")
+    await replace_screen(call, info, user_manage_keyboard(target_id, bool(user["is_banned"])))
 
 @router.message(Command("tickets"))
 async def admin_tickets_command(message: Message):
