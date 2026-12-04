@@ -4,7 +4,10 @@ from emoji import custom_emoji
 
 
 def format_rubles(value: Decimal | int | float) -> str:
-    rendered = f"{Decimal(str(value)):,.2f}"
+    number = Decimal(str(value))
+    if number == number.to_integral_value():
+        return f"{number:,.0f}".replace(",", " ")
+    rendered = f"{number:,.2f}"
     return rendered.replace(",", "_").replace(".", ",").replace("_", " ")
 
 
