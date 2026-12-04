@@ -421,6 +421,28 @@ async def check_ton_payment(call: CallbackQuery):
     await call.answer(statuses.get(order["status"], "Статус заказа неизвестен."), show_alert=True)
 
 
+@router.callback_query(F.data == "admin:ton_orders")
+async def admin_ton_orders_button(call: CallbackQuery):
+    if not admin_only(call.from_user.id):
+        await call.answer("Недостаточно прав.", show_alert=True)
+        return
+    await call.answer()
+    orders = await list_ton_orders(20)
+    if not orders:
+        await replace_screen(call, "TON-заказов пока нет.", admin_keyboard())
+        return
+    labels = {"pending": "ожидает", "paid": "оплачен", "expired": "истёк", "review": "проверка"}
+    lines = ["💎 <b>Последние TON-заказы</b>", ""]
+    for order in orders:
+        lines.append(
+            f"#{order['id']} · <code>{order['user_id']}</code> · "
+            f"{escape(order['product_name'])} · {ton_text(order['ton_nano'])} TON · "
+            f"<b>{labels.get(order['status'], order['status'])}</b>"
+        )
+    await replace_screen(call, "\\n".join(lines), admin_keyboard())
+
+
+
 @router.message(Command("orders"))
 async def admin_ton_orders(message: Message):
     await safe_delete(message)
