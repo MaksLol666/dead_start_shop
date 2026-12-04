@@ -2,6 +2,7 @@ import re
 from decimal import Decimal
 from html import escape
 
+import aiohttp
 from aiogram import Router, F
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart, Command
@@ -9,7 +10,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery
 
-from config import ADMIN_ID
+from config import ADMIN_ID, TONCENTER_API_KEY, TON_RECEIVE_ADDRESS
 from db import (
     register_user, is_banned, get_user, get_open_ticket, create_ticket,
     add_ticket_message, close_ticket, get_ticket, get_profile_stats, set_banned,
@@ -77,6 +78,72 @@ def message_archive_text(message: Message) -> str:
     if message.caption:
         return message.caption
     return f"[{message.content_type}]"
+
+
+@router.message(Command("toncheck"))
+async def toncenter_connection_check(message: Message):
+    """Check API-key access to TON Center v3 on both networks; no funds are moved."""
+    await safe_delete(message)
+    if not admin_only(message.from_user.id):
+        return
+
+    if not TONCENTER_API_KEY:
+        await message.answer(
+            "⚠️ <b>TON Center API key не найден.</b>\n"
+            "Добавь TONCENTER_API_KEY в переменные окружения Bothost и перезапусти бота."
+        )
+        return
+
+    headers = {"X-API-Key": TONCENTER_API_KEY}
+    params = {"account": TON_RECEIVE_ADDRESS, "limit": "1", "sort": "desc"}
+    endpoints = (
+        ("Mainnet", "https://toncenter.com/api/v3/transactions"),
+        ("Testnet", "https://testnet.toncenter.com/api/v3/transactions"),
+    )
+    timeout = aiohttp.ClientTimeout(total=15)
+    results = []
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            for network, url in endpoints:
+                try:
+                    async with session.get(
+                        url, params=params, headers=headers
+                    ) as response:
+                        if response.status == 200:
+                            try:
+                                payload = await response.json(content_type=None)
+                            except (ValueError, aiohttp.ContentTypeError):
+                                results.append(f"✅ <b>{network}:</b> API ответил HTTP 200.")
+                                continue
+                            if isinstance(payload, dict) and isinstance(payload.get("transactions"), list):
+                                count = len(payload["transactions"])
+                                results.append(
+                                    f"✅ <b>{network}:</b> подключение успешно, API вернул {count} транзакций."
+                                )
+                            else:
+                                results.append(f"✅ <b>{network}:</b> API ответил HTTP 200.")
+                        elif response.status == 401 or response.status == 403:
+                            results.append(
+                                f"❌ <b>{network}:</b> API отклонил ключ (HTTP {response.status})."
+                            )
+                        elif response.status == 429:
+                            results.append(
+                                f"⚠️ <b>{network}:</b> превышен лимит запросов (HTTP 429)."
+                            )
+                        else:
+                            results.append(
+                                f"⚠️ <b>{network}:</b> ответ HTTP {response.status}."
+                            )
+                except (aiohttp.ClientError, asyncio.TimeoutError):
+                    results.append(f"⚠️ <b>{network}:</b> не удалось связаться с API.")
+    except Exception:
+        results.append("⚠️ Не удалось выполнить проверку TON Center.")
+
+    await message.answer(
+        "🔎 <b>Проверка TON Center API v3</b>\n\n"
+        + "\n".join(results)
+        + "\n\nПроверка только читает данные блокчейна и не отправляет TON."
+    )
 
 
 @router.message(CommandStart())
@@ -493,7 +560,6 @@ async def admin_close_ticket(call: CallbackQuery):
     await clear_active_admin_ticket(call.from_user.id, ticket_id)
     await clear_ticket_chat(call.bot, ticket_id)
     await call.answer("Тикет закрыт.")
-    # The closure notice itself is the new main-menu screen for both sides.
     await call.bot.send_message(
         ticket["user_id"], ticket_archived_text(ticket_id),
         reply_markup=main_menu_for(ticket["user_id"]),
@@ -531,7 +597,6 @@ async def support_messages(message: Message, state: FSMContext):
         return
     user_id = message.from_user.id
 
-    # The admin writes normally; the selected open ticket determines the recipient.
     if admin_only(user_id):
         ticket = await get_active_admin_ticket(user_id)
         if not ticket:
@@ -560,4 +625,3 @@ async def support_messages(message: Message, state: FSMContext):
             chat_id=ADMIN_ID, from_chat_id=message.chat.id, message_id=message.message_id
         )
         await record_ticket_chat_message(ticket["id"], ADMIN_ID, copied.message_id)
-
