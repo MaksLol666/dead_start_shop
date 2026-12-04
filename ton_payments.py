@@ -302,7 +302,15 @@ async def _process_transaction(tx: dict, bot) -> None:
                 "id": row[0], "user_id": row[1], "product_name": row[3],
                 "expires_at": row[9],
             }
-            expired = row[7] == "expired" or row[9] < iso()
+            tx_timestamp = int(tx.get("now") or 0)
+            tx_time = (
+                datetime.fromtimestamp(tx_timestamp, tz=timezone.utc)
+                if tx_timestamp > 0 else utc_now()
+            )
+            expires_at = datetime.fromisoformat(row[9])
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+            expired = tx_time > expires_at
             status_after = "review" if expired else "paid"
             await db.execute("""
                 UPDATE ton_orders SET status=?, paid_at=?, tx_hash=?,
