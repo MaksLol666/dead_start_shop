@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import logging
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_CEILING
 from pathlib import Path
@@ -19,7 +20,7 @@ TONCENTER_URLS = {
     "mainnet": "https://toncenter.com/api/v3/transactions",
     "testnet": "https://testnet.toncenter.com/api/v3/transactions",
 }
-PRICE_URL = "https://api.coingecko.com/api/v3/simple/price"
+BINANCE_TICKER_URL = "https://data-api.binance.vision/api/v3/ticker/24hr"\nCBR_RATES_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
 
 
 def utc_now() -> datetime:
@@ -112,27 +113,48 @@ async def init_ton_db() -> None:
 
 
 async def get_ton_rate_rub(session: aiohttp.ClientSession) -> Decimal:
-    params = {
-        "ids": "the-open-network",
-        "vs_currencies": "rub",
-        "include_last_updated_at": "true",
-    }
-    async with session.get(PRICE_URL, params=params) as response:
+    # The asset formerly known as Toncoin is now listed as GRAM; the TON
+    # blockchain and existing wallet addresses remain unchanged.
+    async with session.get(
+        BINANCE_TICKER_URL, params={"symbol": "GRAMUSDT"}
+    ) as response:
         if response.status != 200:
-            raise RuntimeError(f"Курс TON недоступен (HTTP {response.status})")
-        data = await response.json(content_type=None)
-    item = data.get("the-open-network", {})
-    price = item.get("rub")
-    updated = item.get("last_updated_at")
-    if price is None or updated is None:
-        raise RuntimeError("Источник курса вернул неполные данные")
-    if abs(int(datetime.now(timezone.utc).timestamp()) - int(updated)) > 600:
-        raise RuntimeError("Источник курса вернул устаревшие данные")
-    rate = Decimal(str(price))
-    if rate <= 0:
-        raise RuntimeError("Некорректный курс TON")
-    return rate
+            raise RuntimeError(f"Рыночный курс GRAM недоступен (HTTP {response.status})")
+        market = await response.json(content_type=None)
 
+    gram_usdt = Decimal(str(market.get("lastPrice", "0")))
+    close_time = int(market.get("closeTime") or 0)
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    if gram_usdt <= 0 or close_time <= 0 or now_ms - close_time > 600_000:
+        raise RuntimeError("Рыночные данные GRAM устарели или некорректны")
+
+    async with session.get(CBR_RATES_URL) as response:
+        if response.status != 200:
+            raise RuntimeError(f"Официальный курс USD/RUB недоступен (HTTP {response.status})")
+        xml_data = await response.text()
+
+    try:
+        root = ET.fromstring(xml_data)
+        cbr_date = datetime.strptime(root.attrib["Date"], "%d.%m.%Y").date()
+        usd_node = next(
+            item for item in root.findall("Valute")
+            if item.findtext("CharCode") == "USD"
+        )
+        nominal = Decimal((usd_node.findtext("Nominal") or "1").replace(",", "."))
+        value = Decimal((usd_node.findtext("Value") or "0").replace(",", "."))
+    except (ET.ParseError, KeyError, StopIteration, ArithmeticError, ValueError) as exc:
+        raise RuntimeError("Не удалось разобрать официальный курс USD/RUB") from exc
+
+    if (datetime.now(timezone.utc).date() - cbr_date).days > 4:
+        raise RuntimeError("Официальный курс USD/RUB устарел")
+    if nominal <= 0 or value <= 0:
+        raise RuntimeError("Официальный курс USD/RUB некорректен")
+
+    usd_rub = value / nominal
+    rate = gram_usdt * usd_rub
+    if rate <= 0:
+        raise RuntimeError("Не удалось рассчитать курс GRAM/RUB")
+    return rate
 
 async def create_ton_order(
     user_id: int, product_type: str, product_name: str, price_rub: Decimal
