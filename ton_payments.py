@@ -207,6 +207,17 @@ async def check_ton_order(order_id: str, user_id: int):
         return await cur.fetchone()
 
 
+async def get_ton_profile_stats(user_id: int) -> tuple[int, int]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "SELECT COUNT(*), COALESCE(SUM(paid_nano), 0) "
+            "FROM ton_orders WHERE user_id=? AND status='paid'",
+            (user_id,),
+        )
+        count, total_nano = await cur.fetchone()
+        return int(count), int(total_nano)
+
+
 async def _state_get(db, key: str) -> str | None:
     cur = await db.execute("SELECT value FROM ton_state WHERE key=?", (key,))
     row = await cur.fetchone()
