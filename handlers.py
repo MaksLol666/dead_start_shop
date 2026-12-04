@@ -140,7 +140,7 @@ async def custom_stars_amount(message: Message, state: FSMContext):
         await message.answer("Максимум для пробного расчёта — 1 000 000 Stars.")
         return
     await state.clear()
-    await message.answer(stars_preview_text(amount, amount * 1.35), reply_markup=back_keyboard("menu:stars"))
+    await message.answer(stars_preview_text(amount, Decimal("1.35") * amount), reply_markup=back_keyboard("menu:stars"))
 
 
 @router.callback_query(F.data.startswith("premium:"))
@@ -176,6 +176,12 @@ async def support_start(call: CallbackQuery):
         )
         return
     ticket_id = await create_ticket(user_id)
+    if ticket_id is None:
+        existing = await get_open_ticket(user_id)
+        await call.message.answer(
+            f"У тебя уже есть открытый тикет <b>#{existing['id']}</b>. Напиши сообщение в этот чат."
+        )
+        return
     await add_ticket_message(ticket_id, "bot", "Чат создан")
     await call.message.answer(ticket_created_text(ticket_id), reply_markup=back_keyboard())
     if ADMIN_ID:
@@ -204,8 +210,8 @@ async def admin_tickets(message: Message):
     for ticket in tickets:
         status = "открыт" if ticket["status"] == "open" else "закрыт"
         lines.append(f"#{ticket['id']} · пользователь <code>{ticket['user_id']}</code> · {status}")
-    lines.append("\\nЧтобы открыть историю: /ticket НОМЕР")
-    await message.answer("\\n".join(lines))
+    lines.append("\nЧтобы открыть историю: /ticket НОМЕР")
+    await message.answer("\n".join(lines))
 
 
 @router.message(Command("ticket"))
@@ -232,8 +238,8 @@ async def admin_ticket_history(message: Message):
     for entry in entries:
         stamp = escape(entry["created_at"].replace("T", " ")[:19])
         body = escape(entry["message_text"])
-        lines.append(f"<b>{labels.get(entry['sender_role'], 'Участник')} · {stamp}</b>\\n{body}")
-    transcript = "\\n\\n".join(lines)
+        lines.append(f"<b>{labels.get(entry['sender_role'], 'Участник')} · {stamp}</b>\n{body}")
+    transcript = "\n\n".join(lines)
     # Telegram message text is limited; split long archives into safe chunks.
     for offset in range(0, len(transcript), 3800):
         await message.answer(transcript[offset:offset + 3800])
