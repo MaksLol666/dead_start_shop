@@ -407,7 +407,6 @@ async def create_ton_payment(call: CallbackQuery):
 
 @router.callback_query(F.data.startswith("pay:check:"))
 async def check_ton_payment(call: CallbackQuery):
-    await call.answer()
     order_id = call.data.split(":", 2)[2]
     order = await check_ton_order(order_id, call.from_user.id)
     if not order:
