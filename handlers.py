@@ -41,7 +41,7 @@ async def safe_delete(message: Message) -> None:
         pass
 
 
-async def replace_screen(call: CallbackQuery, text: str, markup=None) -> None:
+async def replace_screen(call: CallbackQuery, text: str, markup=None) -> Message:
     try:
         await call.message.delete()
     except TelegramBadRequest:
@@ -247,12 +247,13 @@ async def support_start(call: CallbackQuery, state: FSMContext):
         return
     existing = await get_open_ticket(user_id)
     if existing:
-        await replace_screen(
+        intro = await replace_screen(
             call,
             f"{custom_emoji('support', '💬')} <b>Поддержка · тикет #{existing['id']}</b>\n\n"
             "Напиши сюда сообщение или отправь фото/файл. Ответ администратора придёт в этот чат.",
             back_keyboard(),
         )
+        await state.update_data(support_intro_id=intro.message_id)
         return
     ticket_id = await create_ticket(user_id)
     if ticket_id is None:
