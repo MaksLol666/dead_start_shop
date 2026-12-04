@@ -12,7 +12,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
-from config import ADMIN_ID, TONCENTER_API_KEY, TON_RECEIVE_ADDRESS, TON_NETWORK, TON_PAYMENT_TTL_MINUTES
+from config import ADMIN_ID, TONCENTER_API_KEY, TON_RECEIVE_ADDRESS, TON_NETWORK, TON_NETWORK, TON_PAYMENT_TTL_MINUTES
 from db import (
     register_user, is_banned, get_user, get_open_ticket, create_ticket,
     add_ticket_message, close_ticket, get_ticket, get_profile_stats, set_banned,
@@ -393,6 +393,7 @@ async def create_ton_payment(call: CallbackQuery):
         f"Заказ: <code>#{order['id']}</code>\n"
         f"Товар: <b>{escape(product_name)}</b>\n"
         f"К оплате: <b>{amount} TON</b>\n\n"
+        f"Сеть: <b>{TON_NETWORK.upper()}</b>\n"
         f"Адрес магазина:\n<code>{escape(TON_RECEIVE_ADDRESS)}</code>\n\n"
         f"Комментарий к переводу: <code>{order['id']}</code> (необязательно — сумма уже уникальна)\n"
         f"Счёт действует до: <b>{escape(expires)}</b>\n\n"
