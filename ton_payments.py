@@ -20,7 +20,8 @@ TONCENTER_URLS = {
     "mainnet": "https://toncenter.com/api/v3/transactions",
     "testnet": "https://testnet.toncenter.com/api/v3/transactions",
 }
-BINANCE_TICKER_URL = "https://data-api.binance.vision/api/v3/ticker/24hr"\nCBR_RATES_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
+BINANCE_TICKER_URL = "https://data-api.binance.vision/api/v3/ticker/24hr"
+CBR_RATES_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
 
 
 def utc_now() -> datetime:
