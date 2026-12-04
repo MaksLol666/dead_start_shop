@@ -39,9 +39,10 @@ def premium_catalog_text() -> str:
 
 
 def stars_preview_text(amount: int, rubles: Decimal) -> str:
+    amount_label = f"{amount:,}".replace(",", " ")
     return (
         f"{custom_emoji('receipt', '🧾')} <b>Предварительный расчёт заказа</b>\n\n"
-        f"Товар: {custom_emoji('stars', '⭐')} <b>{amount:,}".replace(",", " ") + " Stars</b>\n"
+        f"Товар: {custom_emoji('stars', '⭐')} <b>{amount_label} Stars</b>\n"
         f"Стоимость: {custom_emoji('money', '💰')} <b>{format_rubles(rubles)} ₽</b>\n\n"
         "Это пробный расчёт. Счёт в TON и оплата появятся после подключения платёжного модуля."
     )
