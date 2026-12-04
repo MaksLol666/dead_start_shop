@@ -1,0 +1,135 @@
+import aiosqlite
+from datetime import datetime, timezone
+from config import DB_PATH
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+async def init_db() -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                user_id INTEGER PRIMARY KEY,
+                username TEXT,
+                full_name TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                is_banned INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS tickets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'open',
+                created_at TEXT NOT NULL,
+                closed_at TEXT
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS ticket_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ticket_id INTEGER NOT NULL,
+                sender_role TEXT NOT NULL,
+                message_text TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(ticket_id) REFERENCES tickets(id)
+            )
+        """)
+        await db.commit()
+
+
+async def register_user(user_id: int, username: str | None, full_name: str) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("""
+            INSERT INTO users(user_id, username, full_name, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                username=excluded.username,
+                full_name=excluded.full_name
+        """, (user_id, username, full_name, now_iso()))
+        await db.commit()
+
+
+async def get_user(user_id: int):
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute("SELECT * FROM users WHERE user_id=?", (user_id,))
+        return await cur.fetchone()
+
+
+async def is_banned(user_id: int) -> bool:
+    user = await get_user(user_id)
+    return bool(user and user["is_banned"])
+
+
+async def set_banned(user_id: int, banned: bool) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("""
+            INSERT INTO users(user_id, username, full_name, created_at, is_banned)
+            VALUES (?, NULL, 'Unknown', ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET is_banned=excluded.is_banned
+        """, (user_id, now_iso(), int(banned)))
+        await db.commit()
+
+
+async def get_open_ticket(user_id: int):
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute(
+            "SELECT * FROM tickets WHERE user_id=? AND status='open' ORDER BY id DESC LIMIT 1",
+            (user_id,),
+        )
+        return await cur.fetchone()
+
+
+async def create_ticket(user_id: int) -> int:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "INSERT INTO tickets(user_id, status, created_at) VALUES (?, 'open', ?)",
+            (user_id, now_iso()),
+        )
+        await db.commit()
+        return int(cur.lastrowid)
+
+
+async def add_ticket_message(ticket_id: int, sender_role: str, message_text: str) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("""
+            INSERT INTO ticket_messages(ticket_id, sender_role, message_text, created_at)
+            VALUES (?, ?, ?, ?)
+        """, (ticket_id, sender_role, message_text, now_iso()))
+        await db.commit()
+
+
+async def close_ticket(ticket_id: int) -> bool:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "UPDATE tickets SET status='closed', closed_at=? WHERE id=? AND status='open'",
+            (now_iso(), ticket_id),
+        )
+        await db.commit()
+        return cur.rowcount > 0
+
+
+async def get_ticket(ticket_id: int):
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute("SELECT * FROM tickets WHERE id=?", (ticket_id,))
+        return await cur.fetchone()
+
+
+async def get_profile_stats(user_id: int) -> tuple[int, int]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "SELECT COUNT(*) FROM tickets WHERE user_id=?",
+            (user_id,),
+        )
+        ticket_count = (await cur.fetchone())[0]
+        cur = await db.execute(
+            "SELECT COUNT(*) FROM tickets WHERE user_id=? AND status='open'",
+            (user_id,),
+        )
+        open_count = (await cur.fetchone())[0]
+        return int(ticket_count), int(open_count)
