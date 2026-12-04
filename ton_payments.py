@@ -139,6 +139,10 @@ async def create_ton_order(
 ) -> dict:
     if TON_NETWORK not in TONCENTER_URLS:
         raise RuntimeError("TON_NETWORK должен быть mainnet или testnet")
+    if not normalize_address(TON_RECEIVE_ADDRESS):
+        raise RuntimeError("TON_RECEIVE_ADDRESS не похож на корректный TON-адрес")
+    if price_rub <= 0:
+        raise RuntimeError("Цена товара должна быть больше нуля")
     timeout = aiohttp.ClientTimeout(total=12)
     async with aiohttp.ClientSession(timeout=timeout) as session:
         rate = await get_ton_rate_rub(session)
@@ -148,11 +152,12 @@ async def create_ton_order(
     if nano <= 0:
         raise RuntimeError("Сумма заказа слишком мала")
 
-    order_id = __import__("uuid").uuid4().hex[:10].upper()
+    order_id = __import__("uuid").uuid4().hex[:16].upper()
     created = utc_now()
     expires = created + timedelta(minutes=TON_PAYMENT_TTL_MINUTES)
 
     async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("BEGIN IMMEDIATE")
         # Keep every invoice amount unique, including expired and paid invoices.
         while True:
             cur = await db.execute("SELECT 1 FROM ton_orders WHERE ton_nano=?", (nano,))
