@@ -55,8 +55,9 @@ async def menu_home(call: CallbackQuery, state: FSMContext):
 
 
 @router.callback_query(F.data == "menu:stars")
-async def menu_stars(call: CallbackQuery):
+async def menu_stars(call: CallbackQuery, state: FSMContext):
     await call.answer()
+    await state.clear()
     if await user_blocked(call.from_user.id):
         await call.message.answer(blocked_text())
         return
@@ -64,8 +65,9 @@ async def menu_stars(call: CallbackQuery):
 
 
 @router.callback_query(F.data == "menu:premium")
-async def menu_premium(call: CallbackQuery):
+async def menu_premium(call: CallbackQuery, state: FSMContext):
     await call.answer()
+    await state.clear()
     if await user_blocked(call.from_user.id):
         await call.message.answer(blocked_text())
         return
@@ -73,8 +75,9 @@ async def menu_premium(call: CallbackQuery):
 
 
 @router.callback_query(F.data == "menu:profile")
-async def menu_profile(call: CallbackQuery):
+async def menu_profile(call: CallbackQuery, state: FSMContext):
     await call.answer()
+    await state.clear()
     if await user_blocked(call.from_user.id):
         await call.message.answer(blocked_text())
         return
@@ -110,8 +113,9 @@ async def stars_custom(call: CallbackQuery, state: FSMContext):
 
 
 @router.callback_query(F.data.startswith("stars:package:"))
-async def stars_package(call: CallbackQuery):
+async def stars_package(call: CallbackQuery, state: FSMContext):
     await call.answer()
+    await state.clear()
     if await user_blocked(call.from_user.id):
         await call.message.answer(blocked_text())
         return
@@ -144,8 +148,9 @@ async def custom_stars_amount(message: Message, state: FSMContext):
 
 
 @router.callback_query(F.data.startswith("premium:"))
-async def premium_choice(call: CallbackQuery):
+async def premium_choice(call: CallbackQuery, state: FSMContext):
     await call.answer()
+    await state.clear()
     if await user_blocked(call.from_user.id):
         await call.message.answer(blocked_text())
         return
@@ -162,8 +167,9 @@ async def premium_choice(call: CallbackQuery):
 
 
 @router.callback_query(F.data == "menu:support")
-async def support_start(call: CallbackQuery):
+async def support_start(call: CallbackQuery, state: FSMContext):
     await call.answer()
+    await state.clear()
     user_id = call.from_user.id
     if await user_blocked(user_id):
         await call.message.answer(blocked_text())
