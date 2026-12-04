@@ -24,8 +24,8 @@ def stars_catalog_text() -> str:
         f"{custom_emoji('stars', '⭐')} <b>Покупка Telegram Stars</b>\n\n"
         "Выбери готовый набор или укажи собственное количество.\n"
         "Минимальный заказ — <b>50 Stars</b>.\n"
-        "Стоимость одной звезды — <b>1,35 ₽</b>.\n\n"
-        f"{custom_emoji('warning', '⚠️')} На этом пробном этапе оплата ещё не подключена."
+        "Стоимость будет рассчитана в TON по актуальному курсу при создании счёта.\n\n"
+        f"{custom_emoji('warning', '⚠️')} Оплата доступна только в TON."
     )
 
 
@@ -33,11 +33,11 @@ def premium_catalog_text() -> str:
     return (
         f"{custom_emoji('premium', '💎')} <b>Telegram Premium</b>\n\n"
         "Оформи Premium на удобный срок:\n"
-        "• 3 месяца — <b>1 111 ₽</b>\n"
-        "• 6 месяцев — <b>1 444 ₽</b>\n"
-        "• 12 месяцев — <b>2 555 ₽</b>\n\n"
-        "Выбери период подписки ниже.\n"
-        f"{custom_emoji('warning', '⚠️')} На этом пробном этапе оплата ещё не подключена."
+        "• 3 месяца\n"
+        "• 6 месяцев\n"
+        "• 12 месяцев\n\n"
+        "Стоимость будет рассчитана в TON по актуальному курсу при создании счёта.\n"
+        f"{custom_emoji('warning', '⚠️')} Оплата доступна только в TON."
     )
 
 
@@ -46,8 +46,7 @@ def stars_preview_text(amount: int, rubles: Decimal) -> str:
     return (
         f"{custom_emoji('receipt', '🧾')} <b>Предварительный расчёт заказа</b>\n\n"
         f"Товар: {custom_emoji('stars', '⭐')} <b>{amount_label} Stars</b>\n"
-        f"Стоимость: {custom_emoji('money', '💰')} <b>{format_rubles(rubles)} ₽</b>\n\n"
-        "Это пробный расчёт. Счёт в TON и оплата появятся после подключения платёжного модуля."
+        "Нажми кнопку ниже, чтобы создать счёт и узнать точную сумму в TON."
     )
 
 
@@ -55,8 +54,7 @@ def premium_preview_text(months: int, rubles: int) -> str:
     return (
         f"{custom_emoji('receipt', '🧾')} <b>Предварительный расчёт заказа</b>\n\n"
         f"Товар: {custom_emoji('premium', '💎')} <b>Telegram Premium на {months} мес.</b>\n"
-        f"Стоимость: {custom_emoji('money', '💰')} <b>{format_rubles(rubles)} ₽</b>\n\n"
-        "Это пробный расчёт. Счёт в TON и оплата появятся после подключения платёжного модуля."
+        "Нажми кнопку ниже, чтобы создать счёт и узнать точную сумму в TON."
     )
 
 
