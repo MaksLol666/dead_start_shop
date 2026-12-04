@@ -473,8 +473,8 @@ async def admin_select_ticket(call: CallbackQuery):
     await call.answer(f"Выбран тикет #{ticket_id}")
     notice = await call.bot.send_message(
         call.from_user.id,
-        f"💬 <b>Активный диалог: тикет #{ticket_id}</b>\\n"
-        "Теперь просто отправляй сюда сообщения — они будут доставлены этому пользователю.\\n"
+        f"💬 <b>Активный диалог: тикет #{ticket_id}</b>\n"
+        "Теперь просто отправляй сюда сообщения — они будут доставлены этому пользователю.\n"
         "Чтобы переключиться, выбери другой тикет в его уведомлении или используй /reply НОМЕР.",
     )
     await record_ticket_chat_message(ticket_id, call.from_user.id, notice.message_id)
@@ -519,7 +519,7 @@ async def admin_select_ticket_command(message: Message):
         return
     await set_active_admin_ticket(message.from_user.id, ticket_id)
     notice = await message.answer(
-        f"💬 <b>Активный диалог: тикет #{ticket_id}</b>\\n"
+        f"💬 <b>Активный диалог: тикет #{ticket_id}</b>\n"
         "Теперь просто отправляй сообщения в этот чат — они уйдут пользователю.",
     )
     await record_ticket_chat_message(ticket_id, message.chat.id, message.message_id)
