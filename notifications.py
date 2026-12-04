@@ -1,5 +1,11 @@
 from html import escape
+from decimal import Decimal
 from emoji import custom_emoji
+
+
+def format_rubles(value: Decimal | int | float) -> str:
+    rendered = f"{Decimal(str(value)):,.2f}"
+    return rendered.replace(",", "_").replace(".", ",").replace("_", " ")
 
 
 def welcome_text(first_name: str) -> str:
@@ -32,11 +38,11 @@ def premium_catalog_text() -> str:
     )
 
 
-def stars_preview_text(amount: int, rubles: float) -> str:
+def stars_preview_text(amount: int, rubles: Decimal) -> str:
     return (
         f"{custom_emoji('receipt', '🧾')} <b>Предварительный расчёт заказа</b>\n\n"
         f"Товар: {custom_emoji('stars', '⭐')} <b>{amount:,} Stars</b>\n"
-        f"Стоимость: {custom_emoji('money', '💰')} <b>{rubles:,.2f} ₽</b>\n\n"
+        f"Стоимость: {custom_emoji('money', '💰')} <b>{format_rubles(rubles)} ₽</b>\n\n"
         "Это пробный расчёт. Счёт в TON и оплата появятся после подключения платёжного модуля."
     ).replace(",", " ")
 
@@ -45,7 +51,7 @@ def premium_preview_text(months: int, rubles: int) -> str:
     return (
         f"{custom_emoji('receipt', '🧾')} <b>Предварительный расчёт заказа</b>\n\n"
         f"Товар: {custom_emoji('premium', '💎')} <b>Telegram Premium на {months} мес.</b>\n"
-        f"Стоимость: {custom_emoji('money', '💰')} <b>{rubles:,} ₽</b>\n\n"
+        f"Стоимость: {custom_emoji('money', '💰')} <b>{format_rubles(rubles)} ₽</b>\n\n"
         "Это пробный расчёт. Счёт в TON и оплата появятся после подключения платёжного модуля."
     )
 
