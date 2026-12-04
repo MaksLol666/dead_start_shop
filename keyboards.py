@@ -2,14 +2,23 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from emoji import EMOJI
 
 
-MAIN_MENU = InlineKeyboardMarkup(inline_keyboard=[
-    [
-        InlineKeyboardButton(text="Купить Stars", callback_data="menu:stars", icon_custom_emoji_id=EMOJI["stars"]),
-        InlineKeyboardButton(text="Купить Premium", callback_data="menu:premium", icon_custom_emoji_id=EMOJI["premium"]),
-    ],
-    [InlineKeyboardButton(text="Техническая поддержка", callback_data="menu:support", icon_custom_emoji_id=EMOJI["support"])],
-    [InlineKeyboardButton(text="Мой профиль", callback_data="menu:profile", icon_custom_emoji_id=EMOJI["profile"])],
-])
+def main_menu_for(user_id: int) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(text="Купить Stars", callback_data="menu:stars", icon_custom_emoji_id=EMOJI["stars"]),
+            InlineKeyboardButton(text="Купить Premium", callback_data="menu:premium", icon_custom_emoji_id=EMOJI["premium"]),
+        ],
+        [InlineKeyboardButton(text="Техническая поддержка", callback_data="menu:support", icon_custom_emoji_id=EMOJI["support"])],
+        [InlineKeyboardButton(text="Мой профиль", callback_data="menu:profile", icon_custom_emoji_id=EMOJI["profile"])],
+    ]
+    if user_id == 1691654877:
+        rows.append([InlineKeyboardButton(
+            text="Админ-панель", callback_data="admin:open", icon_custom_emoji_id=EMOJI["admin"]
+        )])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+MAIN_MENU = main_menu_for(0)
 
 
 def back_keyboard(target: str = "menu:home") -> InlineKeyboardMarkup:
@@ -61,6 +70,6 @@ def ticket_close_keyboard(ticket_id: int) -> InlineKeyboardMarkup:
 
 def admin_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Тикеты", callback_data="admin:tickets")],
+        [InlineKeyboardButton(text="Тикеты", callback_data="admin:tickets", icon_custom_emoji_id=EMOJI["support"])],
         [InlineKeyboardButton(text="Главное меню", callback_data="menu:home", icon_custom_emoji_id=EMOJI["home"])],
     ])
