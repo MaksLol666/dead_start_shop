@@ -14,7 +14,8 @@ from db import (
     register_user, is_banned, get_user, get_open_ticket, create_ticket,
     add_ticket_message, close_ticket, get_ticket, get_profile_stats, set_banned,
     list_tickets, get_ticket_messages, map_admin_message, ticket_for_admin_message,
-    list_users, count_users,
+    list_users, count_users, record_ticket_chat_message, get_ticket_chat_messages,
+    set_active_admin_ticket, get_active_admin_ticket, clear_active_admin_ticket,
 )
 from emoji import custom_emoji
 from keyboards import (
@@ -53,6 +54,17 @@ async def replace_screen(call: CallbackQuery, text: str, markup=None) -> Message
 
 async def user_blocked(user_id: int) -> bool:
     return await is_banned(user_id)
+
+
+async def clear_ticket_chat(bot, ticket_id: int) -> None:
+    messages = await get_ticket_chat_messages(ticket_id)
+    for item in messages:
+        try:
+            await bot.delete_message(
+                chat_id=item["chat_id"], message_id=item["message_id"]
+            )
+        except TelegramBadRequest:
+            pass
 
 
 def admin_only(user_id: int) -> bool:
@@ -254,7 +266,7 @@ async def support_start(call: CallbackQuery, state: FSMContext):
             "Напиши сюда сообщение или отправь фото/файл. Ответ администратора придёт в этот чат.",
             back_keyboard(),
         )
-        await state.update_data(support_intro_id=intro.message_id)
+        await record_ticket_chat_message(existing["id"], user_id, intro.message_id)
         return
     ticket_id = await create_ticket(user_id)
     if ticket_id is None:
@@ -270,18 +282,19 @@ async def support_start(call: CallbackQuery, state: FSMContext):
         f"{ticket_created_text(ticket_id)}\n\nОтправь сообщение следующим сообщением.",
         back_keyboard(),
     )
-    await state.update_data(support_intro_id=intro.message_id)
+    await record_ticket_chat_message(ticket_id, user_id, intro.message_id)
     if ADMIN_ID:
         user = call.from_user
-        await call.bot.send_message(
+        admin_notice = await call.bot.send_message(
             ADMIN_ID,
             f"{custom_emoji('support', '💬')} <b>Новый тикет #{ticket_id}</b>\n"
             f"Пользователь: {escape(user.full_name)}\n"
             f"Username: @{escape(user.username or 'не указан')}\n"
             f"Telegram ID: <code>{user_id}</code>\n\n"
-            "Ответь Reply на любое сообщение покупателя в этом тикете.",
+            "Нажми «Отвечать в этом тикете», затем просто отправляй сообщения в этот чат.",
             reply_markup=ticket_close_keyboard(ticket_id),
         )
+        await record_ticket_chat_message(ticket_id, ADMIN_ID, admin_notice.message_id)
 
 
 @router.callback_query(F.data == "admin:tickets")
@@ -446,6 +459,26 @@ async def admin_unban(message: Message):
     await message.answer(f"{custom_emoji('success', '✅')} Пользователь <code>{target}</code> разблокирован.")
 
 
+@router.callback_query(F.data.startswith("admin:ticket:select:"))
+async def admin_select_ticket(call: CallbackQuery):
+    if not admin_only(call.from_user.id):
+        await call.answer("Недостаточно прав.", show_alert=True)
+        return
+    ticket_id = int(call.data.rsplit(":", 1)[1])
+    ticket = await get_ticket(ticket_id)
+    if not ticket or ticket["status"] != "open":
+        await call.answer("Тикет уже закрыт или не найден.", show_alert=True)
+        return
+    await set_active_admin_ticket(call.from_user.id, ticket_id)
+    await call.answer(f"Выбран тикет #{ticket_id}")
+    notice = await call.bot.send_message(
+        call.from_user.id,
+        f"💬 <b>Активный диалог: тикет #{ticket_id}</b>\\n"
+        "Теперь просто отправляй сюда сообщения — они будут доставлены этому пользователю.\\n"
+        "Чтобы переключиться, выбери другой тикет в его уведомлении или используй /reply НОМЕР.",
+    )
+    await record_ticket_chat_message(ticket_id, call.from_user.id, notice.message_id)
+
 @router.callback_query(F.data.startswith("admin:ticket:close:"))
 async def admin_close_ticket(call: CallbackQuery):
     if not admin_only(call.from_user.id):
@@ -457,10 +490,40 @@ async def admin_close_ticket(call: CallbackQuery):
         await call.answer("Тикет уже закрыт или не найден.", show_alert=True)
         return
     await add_ticket_message(ticket_id, "bot", "Тикет закрыт")
-    await call.bot.send_message(ticket["user_id"], ticket_archived_text(ticket_id))
-    await call.message.edit_reply_markup(reply_markup=None)
+    await clear_active_admin_ticket(call.from_user.id, ticket_id)
+    await clear_ticket_chat(call.bot, ticket_id)
     await call.answer("Тикет закрыт.")
+    # The closure notice itself is the new main-menu screen for both sides.
+    await call.bot.send_message(
+        ticket["user_id"], ticket_archived_text(ticket_id),
+        reply_markup=main_menu_for(ticket["user_id"]),
+    )
+    await call.bot.send_message(
+        call.from_user.id,
+        f"✅ <b>Тикет #{ticket_id} закрыт.</b> Активный диалог завершён.",
+        reply_markup=main_menu_for(call.from_user.id),
+    )
 
+@router.message(Command("reply"))
+async def admin_select_ticket_command(message: Message):
+    if not admin_only(message.from_user.id):
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Использование: /reply НОМЕР_ТИКЕТА")
+        return
+    ticket_id = int(parts[1])
+    ticket = await get_ticket(ticket_id)
+    if not ticket or ticket["status"] != "open":
+        await message.answer("Открытый тикет с таким номером не найден.")
+        return
+    await set_active_admin_ticket(message.from_user.id, ticket_id)
+    notice = await message.answer(
+        f"💬 <b>Активный диалог: тикет #{ticket_id}</b>\\n"
+        "Теперь просто отправляй сообщения в этот чат — они уйдут пользователю.",
+    )
+    await record_ticket_chat_message(ticket_id, message.chat.id, message.message_id)
+    await record_ticket_chat_message(ticket_id, message.chat.id, notice.message_id)
 
 @router.message()
 async def support_messages(message: Message, state: FSMContext):
@@ -468,43 +531,33 @@ async def support_messages(message: Message, state: FSMContext):
         return
     user_id = message.from_user.id
 
-    # Admin replies directly to a copied customer message in the admin chat.
+    # The admin writes normally; the selected open ticket determines the recipient.
     if admin_only(user_id):
-        if not message.reply_to_message:
-            return
-        ticket = await ticket_for_admin_message(message.reply_to_message.message_id)
-        if not ticket or ticket["status"] != "open":
+        ticket = await get_active_admin_ticket(user_id)
+        if not ticket:
             return
         body = message_archive_text(message)
         await add_ticket_message(ticket["id"], "admin", body)
-        await message.bot.copy_message(
+        await record_ticket_chat_message(ticket["id"], message.chat.id, message.message_id)
+        copied = await message.bot.copy_message(
             chat_id=ticket["user_id"], from_chat_id=message.chat.id, message_id=message.message_id
         )
-        await safe_delete(message)
+        await record_ticket_chat_message(ticket["id"], ticket["user_id"], copied.message_id)
         return
 
     if await user_blocked(user_id):
-        await safe_delete(message)
         await message.answer(blocked_text())
         return
 
     ticket = await get_open_ticket(user_id)
     if not ticket:
         return
-    data = await state.get_data()
-    intro_id = data.get("support_intro_id")
-    if intro_id:
-        try:
-            await message.bot.delete_message(message.chat.id, intro_id)
-        except TelegramBadRequest:
-            pass
-        await state.update_data(support_intro_id=None)
     body = message_archive_text(message)
     await add_ticket_message(ticket["id"], "user", body)
+    await record_ticket_chat_message(ticket["id"], message.chat.id, message.message_id)
     if ADMIN_ID:
-        # Copy the actual message (text, photo, document, voice, etc.) so the admin can Reply to it.
         copied = await message.bot.copy_message(
             chat_id=ADMIN_ID, from_chat_id=message.chat.id, message_id=message.message_id
         )
-        await map_admin_message(copied.message_id, ticket["id"])
-    await safe_delete(message)
+        await record_ticket_chat_message(ticket["id"], ADMIN_ID, copied.message_id)
+
