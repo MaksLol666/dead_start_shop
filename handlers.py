@@ -345,23 +345,23 @@ async def create_ton_payment(call: CallbackQuery):
         return
     product_type, raw_value = parts[2], parts[3]
     if not raw_value.isdigit():
-        await call.answer("Некорректный заказ.", show_alert=True)
+        await call.message.answer("Некорректный заказ.")
         return
     value = int(raw_value)
     if product_type == "stars":
         if value < 50 or value > 1_000_000:
-            await call.answer("Недопустимое количество Stars.", show_alert=True)
+            await call.message.answer("Недопустимое количество Stars.")
             return
         product_name = f"{value:,}".replace(",", " ") + " Telegram Stars"
         price_rub = Decimal("1.35") * value
     elif product_type == "premium":
         if value not in PREMIUM_PRICES:
-            await call.answer("Недопустимый срок Premium.", show_alert=True)
+            await call.message.answer("Недопустимый срок Premium.")
             return
         product_name = f"Telegram Premium · {value} мес."
         price_rub = Decimal(PREMIUM_PRICES[value])
     else:
-        await call.answer("Неизвестный товар.", show_alert=True)
+        await call.message.answer("Неизвестный товар.")
         return
 
     if not TONCENTER_API_KEY:
@@ -440,7 +440,7 @@ async def admin_ton_orders_button(call: CallbackQuery):
             f"{escape(order['product_name'])} · {ton_text(order['ton_nano'])} TON · "
             f"<b>{labels.get(order['status'], order['status'])}</b>"
         )
-    await replace_screen(call, "\\n".join(lines), admin_keyboard())
+    await replace_screen(call, "\n".join(lines), admin_keyboard())
 
 
 
