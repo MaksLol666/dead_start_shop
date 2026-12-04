@@ -9,9 +9,9 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart, Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message, CallbackQuery
+from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
-from config import ADMIN_ID, TONCENTER_API_KEY, TON_RECEIVE_ADDRESS
+from config import ADMIN_ID, TONCENTER_API_KEY, TON_RECEIVE_ADDRESS, TON_NETWORK, TON_PAYMENT_TTL_MINUTES
 from db import (
     register_user, is_banned, get_user, get_open_ticket, create_ticket,
     add_ticket_message, close_ticket, get_ticket, get_profile_stats, set_banned,
@@ -19,7 +19,7 @@ from db import (
     list_users, count_users, record_ticket_chat_message, get_ticket_chat_messages,
     set_active_admin_ticket, get_active_admin_ticket, clear_active_admin_ticket,
 )
-from emoji import custom_emoji
+from ton_payments import create_ton_order, get_ton_order, check_ton_order, list_ton_orders, ton_text\nfrom emoji import custom_emoji
 from keyboards import (
     MAIN_MENU, main_menu_for, stars_keyboard, premium_keyboard, back_keyboard,
     ticket_close_keyboard, admin_keyboard, users_keyboard, user_manage_keyboard,
@@ -265,7 +265,12 @@ async def stars_package(call: CallbackQuery, state: FSMContext):
         await replace_screen(call, "Неизвестный набор.", back_keyboard("menu:stars"))
         return
     await replace_screen(
-        call, stars_preview_text(amount, Decimal("1.35") * amount), back_keyboard("menu:stars")
+        call,
+        stars_preview_text(amount, Decimal("1.35") * amount),
+        InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="Оплатить в TON", callback_data=f"pay:create:stars:{amount}")],
+            [InlineKeyboardButton(text="Назад", callback_data="menu:stars")],
+        ]),
     )
 
 
@@ -296,7 +301,11 @@ async def custom_stars_amount(message: Message, state: FSMContext):
         return
     await state.clear()
     await message.answer(
-        stars_preview_text(amount, Decimal("1.35") * amount), reply_markup=back_keyboard("menu:stars")
+        stars_preview_text(amount, Decimal("1.35") * amount),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="Оплатить в TON", callback_data=f"pay:create:stars:{amount}")],
+            [InlineKeyboardButton(text="Назад", callback_data="menu:stars")],
+        ]),
     )
 
 
@@ -314,8 +323,122 @@ async def premium_choice(call: CallbackQuery, state: FSMContext):
     if months not in PREMIUM_PRICES:
         return
     await replace_screen(
-        call, premium_preview_text(months, PREMIUM_PRICES[months]), back_keyboard("menu:premium")
+        call,
+        premium_preview_text(months, PREMIUM_PRICES[months]),
+        InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="Оплатить в TON", callback_data=f"pay:create:premium:{months}")],
+            [InlineKeyboardButton(text="Назад", callback_data="menu:premium")],
+        ]),
     )
+
+
+@router.callback_query(F.data.startswith("pay:create:"))
+async def create_ton_payment(call: CallbackQuery):
+    await call.answer()
+    if await user_blocked(call.from_user.id):
+        await replace_screen(call, blocked_text())
+        return
+    parts = call.data.split(":")
+    if len(parts) != 4:
+        return
+    product_type, raw_value = parts[2], parts[3]
+    if not raw_value.isdigit():
+        await call.answer("Некорректный заказ.", show_alert=True)
+        return
+    value = int(raw_value)
+    if product_type == "stars":
+        if value < 50 or value > 1_000_000:
+            await call.answer("Недопустимое количество Stars.", show_alert=True)
+            return
+        product_name = f"{value:,}".replace(",", " ") + " Telegram Stars"
+        price_rub = Decimal("1.35") * value
+    elif product_type == "premium":
+        if value not in PREMIUM_PRICES:
+            await call.answer("Недопустимый срок Premium.", show_alert=True)
+            return
+        product_name = f"Telegram Premium · {value} мес."
+        price_rub = Decimal(PREMIUM_PRICES[value])
+    else:
+        await call.answer("Неизвестный товар.", show_alert=True)
+        return
+
+    if not TONCENTER_API_KEY:
+        await replace_screen(
+            call,
+            "⚠️ <b>Оплата TON временно недоступна.</b> Администратор не настроил TON Center API key.",
+            back_keyboard(),
+        )
+        return
+    try:
+        order = await create_ton_order(
+            call.from_user.id, product_type, product_name, price_rub
+        )
+    except Exception as exc:
+        logging.exception("Could not create TON invoice")
+        await replace_screen(
+            call,
+            "⚠️ <b>Не удалось создать счёт.</b> Курс TON временно недоступен или сервис оплаты ответил ошибкой. Попробуй немного позже.",
+            back_keyboard("menu:home"),
+        )
+        return
+
+    nano = int(order["ton_nano"])
+    amount = ton_text(nano)
+    expires = order["expires_at"].replace("T", " ")[:19] + " UTC"
+    invoice = (
+        f"💎 <b>Счёт на оплату TON</b>\n\n"
+        f"Заказ: <code>#{order['id']}</code>\n"
+        f"Товар: <b>{escape(product_name)}</b>\n"
+        f"К оплате: <b>{amount} TON</b>\n\n"
+        f"Адрес магазина:\n<code>{escape(TON_RECEIVE_ADDRESS)}</code>\n\n"
+        f"Комментарий к переводу: <code>{order['id']}</code> (необязательно — сумма уже уникальна)\n"
+        f"Счёт действует до: <b>{escape(expires)}</b>\n\n"
+        "Отправь <b>точную сумму</b> одним переводом в сети TON. "
+        "Не округляй сумму и не отправляй несколько частей.\n"
+        "Бот автоматически проверит поступление. После оплаты повторно переводить не нужно."
+    )
+    markup = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Проверить оплату", callback_data=f"pay:check:{order['id']}")],
+        [InlineKeyboardButton(text="В главное меню", callback_data="menu:home")],
+    ])
+    await replace_screen(call, invoice, markup)
+
+
+@router.callback_query(F.data.startswith("pay:check:"))
+async def check_ton_payment(call: CallbackQuery):
+    await call.answer()
+    order_id = call.data.split(":", 2)[2]
+    order = await check_ton_order(order_id, call.from_user.id)
+    if not order:
+        await call.answer("Заказ не найден.", show_alert=True)
+        return
+    statuses = {
+        "pending": "⏳ Платёж пока не найден. Если ты уже отправил TON, подожди немного — блокчейн индексируется не мгновенно.",
+        "paid": "✅ Оплата подтверждена. Заказ передан администратору на обработку.",
+        "expired": "⌛ Срок счёта истёк. Если ты отправил TON, напиши в поддержку и укажи номер заказа.",
+        "review": "⚠️ Платёж поступил и отправлен на ручную проверку. Не отправляй деньги повторно.",
+    }
+    await call.answer(statuses.get(order["status"], "Статус заказа неизвестен."), show_alert=True)
+
+
+@router.message(Command("orders"))
+async def admin_ton_orders(message: Message):
+    await safe_delete(message)
+    if not admin_only(message.from_user.id):
+        return
+    orders = await list_ton_orders(20)
+    if not orders:
+        await message.answer("TON-заказов пока нет.", reply_markup=admin_keyboard())
+        return
+    labels = {"pending": "ожидает", "paid": "оплачен", "expired": "истёк", "review": "проверка"}
+    lines = ["💎 <b>Последние TON-заказы</b>", ""]
+    for order in orders:
+        lines.append(
+            f"#{order['id']} · <code>{order['user_id']}</code> · "
+            f"{escape(order['product_name'])} · {ton_text(order['ton_nano'])} TON · "
+            f"<b>{labels.get(order['status'], order['status'])}</b>"
+        )
+    await message.answer("\n".join(lines), reply_markup=admin_keyboard())
 
 
 @router.callback_query(F.data == "menu:support")
