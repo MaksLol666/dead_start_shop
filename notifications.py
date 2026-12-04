@@ -82,74 +82,74 @@ def payment_invoice_text(
     order_id: str, ton_amount: str, address: str, expires_at: str, network: str = "mainnet"
 ) -> str:
     return (
-        f"{custom_emoji('payment', '💳')} <b>Счёт на оплату · заказ #{escape(order_id)}</b>\\n\\n"
-        f"Сеть: <b>{escape(network.upper())}</b>\\n"
-        f"К оплате: {custom_emoji('ton', '💎')} <b>{escape(ton_amount)} TON</b>\\n"
-        f"Адрес: <code>{escape(address)}</code>\\n"
-        f"Срок действия: <b>до {escape(expires_at)}</b>\\n\\n"
+        f"{custom_emoji('payment', '💳')} <b>Счёт на оплату · заказ #{escape(order_id)}</b>\n\n"
+        f"Сеть: <b>{escape(network.upper())}</b>\n"
+        f"К оплате: {custom_emoji('ton', '💎')} <b>{escape(ton_amount)} TON</b>\n"
+        f"Адрес: <code>{escape(address)}</code>\n"
+        f"Срок действия: <b>до {escape(expires_at)}</b>\n\n"
         "Отправь точную сумму одним переводом. После поступления бот автоматически проверит оплату."
     )
 
 
 def payment_received_text(order_id: str) -> str:
     return (
-        f"{custom_emoji('success', '✅')} <b>Оплата заказа #{escape(order_id)} получена.</b>\\n\\n"
+        f"{custom_emoji('success', '✅')} <b>Оплата заказа #{escape(order_id)} получена.</b>\n\n"
         "Заказ передан администратору на дальнейшую обработку."
     )
 
 
 def order_processing_text(order_id: str) -> str:
     return (
-        f"{custom_emoji('processing', '🔄')} <b>Заказ #{escape(order_id)} обрабатывается администрацией.</b>\\n"
+        f"{custom_emoji('processing', '🔄')} <b>Заказ #{escape(order_id)} обрабатывается администрацией.</b>\n"
         "Мы сообщим, когда обработка завершится."
     )
 
 
 def payment_expired_text(order_id: str) -> str:
     return (
-        f"{custom_emoji('warning', '⚠️')} <b>Счёт по заказу #{escape(order_id)} истёк.</b>\\n\\n"
+        f"{custom_emoji('warning', '⚠️')} <b>Счёт по заказу #{escape(order_id)} истёк.</b>\n\n"
         "Если ты уже отправил TON, не оплачивай повторно — свяжись с поддержкой."
     )
 
 
 def order_manual_review_text(order_id: str) -> str:
     return (
-        f"{custom_emoji('warning', '⚠️')} <b>Заказ #{escape(order_id)} отправлен на проверку.</b>\\n\\n"
+        f"{custom_emoji('warning', '⚠️')} <b>Заказ #{escape(order_id)} отправлен на проверку.</b>\n\n"
         "Платёж требует дополнительной проверки. Не оплачивай повторно — мы проверим ситуацию."
     )
 
 
 def order_failed_text(order_id: str) -> str:
     return (
-        f"{custom_emoji('error', '❌')} <b>Не удалось обработать заказ #{escape(order_id)}.</b>\\n\\n"
+        f"{custom_emoji('error', '❌')} <b>Не удалось обработать заказ #{escape(order_id)}.</b>\n\n"
         "Обращение передано администратору. Не создавай повторную оплату, пока мы проверяем заказ."
     )
 
 
 def order_completed_text(order_id: str, product_name: str) -> str:
     return (
-        f"{custom_emoji('success', '✅')} <b>Заказ #{escape(order_id)} выполнен!</b>\\n\\n"
-        f"Товар: <b>{escape(product_name)}</b>\\n"
+        f"{custom_emoji('success', '✅')} <b>Заказ #{escape(order_id)} выполнен!</b>\n\n"
+        f"Товар: <b>{escape(product_name)}</b>\n"
         "Спасибо за покупку в Dead Star Shop!"
     )
 
 
 def payment_expired_text(order_id: str) -> str:
     return (
-        f"{custom_emoji('warning', '⚠️')} <b>Счёт по заказу #{escape(order_id)} истёк.</b>\\n\\n"
+        f"{custom_emoji('warning', '⚠️')} <b>Счёт по заказу #{escape(order_id)} истёк.</b>\n\n"
         "Создай новый заказ, чтобы получить актуальную сумму в TON."
     )
 
 
 def order_manual_review_text(order_id: str) -> str:
     return (
-        f"{custom_emoji('warning', '⚠️')} <b>Заказ #{escape(order_id)} отправлен на проверку.</b>\\n\\n"
+        f"{custom_emoji('warning', '⚠️')} <b>Заказ #{escape(order_id)} отправлен на проверку.</b>\n\n"
         "Оплата или выдача требуют дополнительной проверки. Не оплачивай повторно — мы проверим ситуацию."
     )
 
 
 def order_failed_text(order_id: str) -> str:
     return (
-        f"{custom_emoji('error', '❌')} <b>Не удалось автоматически выполнить заказ #{escape(order_id)}.</b>\\n\\n"
+        f"{custom_emoji('error', '❌')} <b>Не удалось автоматически выполнить заказ #{escape(order_id)}.</b>\n\n"
         "Обращение передано администратору. Не создавай повторную оплату, пока мы проверяем заказ."
     )
