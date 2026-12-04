@@ -20,7 +20,7 @@ from db import (
     list_users, count_users, record_ticket_chat_message, get_ticket_chat_messages,
     set_active_admin_ticket, get_active_admin_ticket, clear_active_admin_ticket,
 )
-from ton_payments import create_ton_order, get_ton_order, check_ton_order, list_ton_orders, ton_text
+from ton_payments import create_ton_order, check_ton_order, list_ton_orders, ton_text, get_ton_profile_stats
 from emoji import custom_emoji
 from keyboards import (
     MAIN_MENU, main_menu_for, stars_keyboard, premium_keyboard, back_keyboard,
