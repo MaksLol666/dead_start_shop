@@ -46,7 +46,7 @@ async def replace_screen(call: CallbackQuery, text: str, markup=None) -> None:
         await call.message.delete()
     except TelegramBadRequest:
         pass
-    await call.message.answer(text, reply_markup=markup)
+    return await call.message.answer(text, reply_markup=markup)
 
 
 async def user_blocked(user_id: int) -> bool:
@@ -164,11 +164,12 @@ async def stars_custom(call: CallbackQuery, state: FSMContext):
         await replace_screen(call, blocked_text())
         return
     await state.set_state(CustomStars.waiting_for_amount)
-    await replace_screen(
+    prompt = await replace_screen(
         call,
         f"{custom_emoji('quantity', '🔢')} <b>Введи количество Stars.</b> Минимум — 50.",
         back_keyboard("menu:stars"),
     )
+    await state.update_data(prompt_message_id=prompt.message_id)
 
 
 @router.callback_query(F.data.startswith("stars:package:"))
@@ -189,6 +190,13 @@ async def stars_package(call: CallbackQuery, state: FSMContext):
 
 @router.message(CustomStars.waiting_for_amount)
 async def custom_stars_amount(message: Message, state: FSMContext):
+    data = await state.get_data()
+    prompt_id = data.get("prompt_message_id")
+    if prompt_id:
+        try:
+            await message.bot.delete_message(message.chat.id, prompt_id)
+        except TelegramBadRequest:
+            pass
     await safe_delete(message)
     if await user_blocked(message.from_user.id):
         await state.clear()
@@ -255,11 +263,12 @@ async def support_start(call: CallbackQuery, state: FSMContext):
         )
         return
     await add_ticket_message(ticket_id, "bot", "Чат создан")
-    await replace_screen(
+    intro = await replace_screen(
         call,
         f"{ticket_created_text(ticket_id)}\n\nОтправь сообщение следующим сообщением.",
         back_keyboard(),
     )
+    await state.update_data(support_intro_id=intro.message_id)
     if ADMIN_ID:
         user = call.from_user
         await call.bot.send_message(
@@ -382,7 +391,7 @@ async def admin_close_ticket(call: CallbackQuery):
 
 
 @router.message()
-async def support_messages(message: Message):
+async def support_messages(message: Message, state: FSMContext):
     if not message.from_user:
         return
     user_id = message.from_user.id
@@ -410,6 +419,14 @@ async def support_messages(message: Message):
     ticket = await get_open_ticket(user_id)
     if not ticket:
         return
+    data = await state.get_data()
+    intro_id = data.get("support_intro_id")
+    if intro_id:
+        try:
+            await message.bot.delete_message(message.chat.id, intro_id)
+        except TelegramBadRequest:
+            pass
+        await state.update_data(support_intro_id=None)
     body = message_archive_text(message)
     await add_ticket_message(ticket["id"], "user", body)
     if ADMIN_ID:
