@@ -5,11 +5,13 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery
 from html import escape
+from decimal import Decimal
 
 from config import ADMIN_ID
 from db import (
     register_user, is_banned, get_user, get_open_ticket, create_ticket,
     add_ticket_message, close_ticket, get_ticket, get_profile_stats, set_banned,
+    list_tickets, get_ticket_messages,
 )
 from emoji import custom_emoji, EMOJI
 from keyboards import MAIN_MENU, stars_keyboard, premium_keyboard, back_keyboard, ticket_close_keyboard
@@ -117,7 +119,7 @@ async def stars_package(call: CallbackQuery):
     if amount not in {50, 100, 250, 500, 1000}:
         await call.message.answer("Неизвестный набор.")
         return
-    await call.message.answer(stars_preview_text(amount, amount * 1.35), reply_markup=back_keyboard("menu:stars"))
+    await call.message.answer(stars_preview_text(amount, Decimal("1.35") * amount), reply_markup=back_keyboard("menu:stars"))
 
 
 @router.message(CustomStars.waiting_for_amount)
@@ -187,6 +189,54 @@ async def support_start(call: CallbackQuery):
             f"Для закрытия используй кнопку ниже."
         )
         await call.bot.send_message(ADMIN_ID, admin_text, reply_markup=ticket_close_keyboard(ticket_id))
+
+
+
+@router.message(Command("tickets"))
+async def admin_tickets(message: Message):
+    if not ADMIN_ID or message.from_user.id != ADMIN_ID:
+        return
+    tickets = await list_tickets(20)
+    if not tickets:
+        await message.answer("Архив тикетов пока пуст.")
+        return
+    lines = ["<b>Последние тикеты</b>"]
+    for ticket in tickets:
+        status = "открыт" if ticket["status"] == "open" else "закрыт"
+        lines.append(f"#{ticket['id']} · пользователь <code>{ticket['user_id']}</code> · {status}")
+    lines.append("\\nЧтобы открыть историю: /ticket НОМЕР")
+    await message.answer("\\n".join(lines))
+
+
+@router.message(Command("ticket"))
+async def admin_ticket_history(message: Message):
+    if not ADMIN_ID or message.from_user.id != ADMIN_ID:
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Использование: /ticket НОМЕР")
+        return
+    ticket_id = int(parts[1])
+    ticket = await get_ticket(ticket_id)
+    if not ticket:
+        await message.answer("Тикет не найден.")
+        return
+    entries = await get_ticket_messages(ticket_id)
+    labels = {"bot": "Бот", "admin": "Админ", "user": "Покупатель"}
+    lines = [
+        f"<b>Архив тикета #{ticket_id}</b>",
+        f"Пользователь: <code>{ticket['user_id']}</code>",
+        f"Статус: {'открыт' if ticket['status'] == 'open' else 'закрыт'}",
+        "",
+    ]
+    for entry in entries:
+        stamp = escape(entry["created_at"].replace("T", " ")[:19])
+        body = escape(entry["message_text"])
+        lines.append(f"<b>{labels.get(entry['sender_role'], 'Участник')} · {stamp}</b>\\n{body}")
+    transcript = "\\n\\n".join(lines)
+    # Telegram message text is limited; split long archives into safe chunks.
+    for offset in range(0, len(transcript), 3800):
+        await message.answer(transcript[offset:offset + 3800])
 
 
 @router.message(Command("ban"))
